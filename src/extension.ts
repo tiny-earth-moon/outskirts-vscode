@@ -140,7 +140,7 @@ export function activate(context: vscode.ExtensionContext): OutskirtsApi {
     agents,
     ...registerFixWithAgent(store, projects, agents),
     ...registerIgnoreActions(store),
-    ...registerBaselineCommands(projects, scanner, store),
+    ...registerBaselineCommands(projects, scanner, store, output),
     registerConfigEditor(context.extensionUri, projects, context.workspaceState),
     resultsView,
     ...registerWalkthrough(context),
