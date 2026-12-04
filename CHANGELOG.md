@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-04)
+
+- **Scan on save**: when the scan would build every variant (`every_variant: true` in the configuration file, or outskirts 4.0 or later unless the file says `every_variant: false`), the scan on save builds a single variant with `--no-every-variant` (outskirts 3.28.0 or later) and marks its results as partial until a full scan; a scan started by hand still builds every variant, and `--every-variant` or `--no-every-variant` in Extra arguments is kept. A 3.x scan without `every_variant` is unchanged.
+- **Hints**: a scan that fails because a variant has no index store under `--skip-build` now suggests a full scan without `--skip-build`.
+- **Dependencies**: development dependencies `glob` 14.0.6 and `cross-spawn` 7.1.2 (security advisories; not shipped in the extension).
+
 ## 0.3.3 (2026-11-15)
 
 - **Manifest**: the `onView:outskirts.results` activation event is dropped, as VS Code 1.74 and later generate it from the contributed views; VS Code no longer warns about it in `package.json`.
