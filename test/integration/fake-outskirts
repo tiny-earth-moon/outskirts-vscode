@@ -1,10 +1,24 @@
 #!/usr/bin/env node
-const { readFileSync } = require("node:fs");
+const { readFileSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const fixtures = path.join(__dirname, "..", "fixtures");
 const [command, subcommand] = process.argv.slice(2);
+const migrate = process.env.OUTSKIRTS_FAKE_MIGRATE;
 if (command === "version") {
-  process.stdout.write("3.24.0\n");
+  process.stdout.write(migrate === undefined ? "3.24.0\n" : "3.33.0\n");
+} else if (command === "config" && subcommand === "migrate" && migrate !== undefined) {
+  const args = process.argv.slice(4);
+  if (args.includes("--help")) {
+    process.stdout.write("USAGE: outskirts config migrate [--project-root <path>] [--config <path>] [--apply]\n");
+    process.exit(0);
+  }
+  const file = path.resolve(args[args.indexOf("--project-root") + 1], args[args.indexOf("--config") + 1]);
+  if (migrate === "fail") {
+    process.stderr.write(`error: ${file}: cannot be migrated\n`);
+    process.exit(1);
+  }
+  writeFileSync(file, "# yaml-language-server: $schema=https://outskirts.dev/schemas/config-v2.json\nversion: 2\n\nreport:\n  strict: true\n");
+  process.stderr.write(`${file}: migrated to version 2\n`);
 } else if (command === "config" && subcommand === "schema") {
   const formatTwo = process.argv.slice(4).join(" ") === "--version 2";
   process.stdout.write(readFileSync(path.join(fixtures, formatTwo ? "config-schema-v2.json" : "config-schema.json"), "utf8"));

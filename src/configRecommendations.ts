@@ -1,4 +1,5 @@
 import { OptionValue } from "./configSchema";
+import { ConfigFormat, formatTwoDestination } from "./configValues";
 
 export type Signal = "codable" | "encodable" | "objc" | "jsExport" | "dynamicLocalizedKey";
 
@@ -23,6 +24,7 @@ export interface RecommendationInput {
   fileExists: boolean;
   fileName: string;
   dismissed: ReadonlySet<string>;
+  format?: ConfigFormat;
 }
 
 const signalPatterns: readonly (readonly [Signal, RegExp])[] = [
@@ -231,9 +233,35 @@ const rules: readonly Rule[] = [
   },
 ];
 
+export function inFormatTwo(recommendation: Recommendation): Recommendation | undefined {
+  const changes: Record<string, OptionValue> = {};
+  for (const [key, value] of Object.entries(recommendation.changes)) {
+    const destination = formatTwoDestination(key);
+    if (destination === undefined) {
+      return undefined;
+    }
+    if (destination.member === undefined) {
+      changes[destination.path] = value;
+    } else if (value === true) {
+      changes[destination.path] = mergedValue(changes[destination.path], [destination.member]);
+    }
+  }
+  return { ...recommendation, changes };
+}
+
+function isList(value: OptionValue | undefined): value is readonly string[] {
+  return Array.isArray(value);
+}
+
+function mergedValue(current: OptionValue | undefined, added: OptionValue): OptionValue {
+  return isList(current) && isList(added) ? [...new Set([...current, ...added])] : added;
+}
+
 export function recommend(input: RecommendationInput): Recommendation[] {
   const found = rules
     .map((rule) => rule(input.summary))
+    .filter((recommendation): recommendation is Recommendation => recommendation !== undefined)
+    .map((recommendation) => (input.format === 2 ? inFormatTwo(recommendation) : recommendation))
     .filter((recommendation): recommendation is Recommendation => recommendation !== undefined)
     .filter((recommendation) =>
       Object.keys(recommendation.changes).every((key) => input.keys.has(key) && !input.configured.has(key)),
@@ -242,7 +270,12 @@ export function recommend(input: RecommendationInput): Recommendation[] {
   if (input.fileExists || input.dismissed.has("create")) {
     return found;
   }
-  const changes = Object.assign({}, ...found.map((recommendation) => recommendation.changes)) as Record<string, OptionValue>;
+  const changes: Record<string, OptionValue> = {};
+  for (const recommendation of found) {
+    for (const [key, value] of Object.entries(recommendation.changes)) {
+      changes[key] = mergedValue(changes[key], value);
+    }
+  }
   const create: Recommendation = {
     id: "create",
     title: `Create ${input.fileName}`,

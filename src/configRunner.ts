@@ -120,3 +120,44 @@ export async function printConfig(executable: string, cwd: string, version: stri
     return { state: "failed", message: error instanceof Error ? error.message : String(error) };
   }
 }
+
+const migrateSupport = new Map<string, Promise<boolean>>();
+
+export async function knowsConfigMigrate(runCommand: RunCommand): Promise<boolean> {
+  const output = await runCommand(["config", "migrate", "--help"]);
+  return output.exitCode === 0 && output.stdout.includes("--apply");
+}
+
+export async function supportsConfigMigrate(executable: string, cwd: string): Promise<boolean> {
+  const command = resolveOnPath(executable, currentSearchEnvironment());
+  const versionOutput = await run(command, ["version"], cwd, 10000);
+  const version = versionOutput.exitCode === 0 ? parseVersion(versionOutput.stdout) : undefined;
+  const key = `${command}\u0000${version ?? "unknown"}`;
+  let known = migrateSupport.get(key);
+  if (known === undefined || version === undefined) {
+    known = knowsConfigMigrate((args) => run(command, args, cwd, 15000));
+    migrateSupport.set(key, known);
+  }
+  return known;
+}
+
+export type MigrateResult = { state: "migrated" } | { state: "failed"; message: string };
+
+export async function runConfigMigrate(runCommand: RunCommand, root: string, file: string): Promise<MigrateResult> {
+  const output = await runCommand(["config", "migrate", "--apply", "--project-root", root, "--config", file]);
+  if (output.exitCode === 0) {
+    return { state: "migrated" };
+  }
+  const detail = output.stderr.trim();
+  const reason = detail !== "" ? detail : output.error?.message ?? `exit status ${String(output.exitCode)}`;
+  return { state: "failed", message: `outskirts config migrate did not migrate ${file}: ${reason}` };
+}
+
+export async function migrateConfig(executable: string, root: string, file: string): Promise<MigrateResult> {
+  const command = resolveOnPath(executable, currentSearchEnvironment());
+  return runConfigMigrate((args) => run(command, args, root, 30000), root, file);
+}
+
+export async function newFileFormat(knowsMigrate: Promise<boolean>): Promise<ConfigFormat> {
+  return (await knowsMigrate) ? 2 : 1;
+}

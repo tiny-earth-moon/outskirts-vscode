@@ -240,6 +240,11 @@
         "icon": "$(file-code)"
       },
       {
+        "command": "outskirts.migrateConfiguration",
+        "title": "Migrate Configuration to Format 2",
+        "category": "outskirts"
+      },
+      {
         "command": "outskirts.openWalkthrough",
         "title": "Open Getting Started",
         "category": "outskirts"
@@ -782,6 +787,10 @@
         },
         {
           "command": "outskirts.editConfiguration",
+          "when": "outskirts.state != unavailable"
+        },
+        {
+          "command": "outskirts.migrateConfiguration",
           "when": "outskirts.state != unavailable"
         }
       ],

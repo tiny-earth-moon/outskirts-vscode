@@ -13,6 +13,28 @@ const formatTwoPaths: Readonly<Record<ConfigKey, readonly [section: string, key:
   baseline: ["baseline", "path"],
 };
 
+export interface FormatTwoDestination {
+  readonly path: string;
+  readonly member?: string;
+}
+
+const formatTwoDestinations: Readonly<Record<string, FormatTwoDestination>> = {
+  ...Object.fromEntries(Object.entries(formatTwoPaths).map(([key, [section, name]]) => [key, { path: `${section}.${name}` }])),
+  schemes: { path: "project.schemes" },
+  retain_public: { path: "retain.public" },
+  retain_public_modules: { path: "retain.public_modules" },
+  retain_js_accessible: { path: "retain.js_accessible" },
+  retain_objc_annotated: { path: "retain.objc", member: "annotated" },
+  retain_objc_accessible: { path: "retain.objc", member: "accessible" },
+  retain_codable_properties: { path: "retain.properties_of", member: "Codable" },
+  retain_encodable_properties: { path: "retain.properties_of", member: "Encodable" },
+  localized_string_key_literal_match: { path: "retain.localized_string_literals" },
+};
+
+export function formatTwoDestination(key: string): FormatTwoDestination | undefined {
+  return Object.hasOwn(formatTwoDestinations, key) ? formatTwoDestinations[key] : undefined;
+}
+
 export interface ConfigValues {
   readonly format: ConfigFormat;
   readonly source: "file" | "outskirts";

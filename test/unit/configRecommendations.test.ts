@@ -9,7 +9,7 @@ import {
   sharedSchemes,
   sourceSignals,
 } from "../../src/configRecommendations";
-import { parseSchema } from "../../src/configSchema";
+import { parseFormatTwoSchema, parseSchema } from "../../src/configSchema";
 
 const keys = new Set(
   parseSchema(readFileSync(path.join(__dirname, "../../../test/fixtures/config-schema.json"), "utf8")).options.map((option) => option.key),
@@ -148,5 +148,35 @@ describe("recommend", () => {
     assert.equal(found[0].title, "Create .outskirts.yml");
     assert.deepEqual(ids(recommend(input({ fileExists: false, dismissed: new Set(["create"]) }))), []);
     assert.deepEqual(recommend(input({ fileExists: false }))[0].changes, {});
+  });
+
+  describe("in the format 2", () => {
+    const formatTwoKeys = new Set(
+      parseFormatTwoSchema(readFileSync(path.join(__dirname, "../../../test/fixtures/config-schema-v2.json"), "utf8")).options.map((option) => option.key),
+    );
+    const formatTwo = (overrides: Partial<RecommendationInput>): RecommendationInput => input({ keys: formatTwoKeys, format: 2, ...overrides });
+
+    it("recommends the settings at their paths of the format 2, list members included", () => {
+      const found = recommend(
+        formatTwo({ summary: summary({ files: ["App.xcodeproj/project.pbxproj", "Legacy.m"], signals: { codable: 2, jsExport: 1 } }) }),
+      );
+      assert.deepEqual(
+        found.map((recommendation) => [recommendation.id, recommendation.changes]),
+        [
+          ["project", { "project.path": "App.xcodeproj" }],
+          ["schemes", { "project.schemes": ["App"] }],
+          ["retain_codable_properties", { "retain.properties_of": ["Codable"] }],
+          ["retain_objc_accessible", { "retain.objc": ["accessible"] }],
+          ["retain_js_accessible", { "retain.js_accessible": true }],
+        ],
+      );
+    });
+
+    it("skips a setting already in its section and merges the lists of the file to create", () => {
+      const sources = summary({ signals: { codable: 1, objc: 1 } });
+      assert.deepEqual(ids(recommend(formatTwo({ summary: sources, configured: new Set(["retain.properties_of"]) }))), ["retain_objc_annotated"]);
+      const created = recommend(formatTwo({ summary: sources, fileExists: false }));
+      assert.deepEqual(created[0].changes, { "retain.properties_of": ["Codable"], "retain.objc": ["annotated"] });
+    });
   });
 });

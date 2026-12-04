@@ -6,18 +6,18 @@ import {
   configFileName,
   configFileNames,
   documentFormat,
-  formatTwoReadOnly,
   readConfig,
   readFormatTwoConfig,
   schemaComment,
   updateConfig,
+  updateFormatTwoConfig,
 } from "./configDocument";
 import { Draft, makeDraft, restoreDraft } from "./configDraft";
 import { editorHtml, makeNonce } from "./configEditorHtml";
 import { EditorState, HostMessage, StateReason, ViewMessage, WireValue } from "./configMessages";
 import { ProjectSummary, recommend } from "./configRecommendations";
 import { ExecutableNotFoundError } from "./commandPath";
-import { checkConfig, LoadedSchema, loadSchema } from "./configRunner";
+import { checkConfig, LoadedSchema, loadSchema, migrateConfig, newFileFormat, supportsConfigMigrate } from "./configRunner";
 import { OptionValue } from "./configSchema";
 import { ConfigFormat } from "./configValues";
 import { installHint } from "./optionsModel";
@@ -74,14 +74,55 @@ export function registerConfigEditor(extensionUri: vscode.Uri, projects: Project
     panels.set(target.key, panel);
     return panel;
   });
+  const migrate = vscode.commands.registerCommand("outskirts.migrateConfiguration", async (argument?: unknown) => {
+    const target = await resolveTarget(argument, projects);
+    if (target === undefined) {
+      return;
+    }
+    try {
+      await migrateTarget(target, panels.get(target.key));
+    } catch (problem) {
+      const hint = problem instanceof ExecutableNotFoundError ? ` ${installHint}` : "";
+      void vscode.window.showErrorMessage(`${message(problem)}${hint}`);
+    }
+  });
   return {
     dispose: () => {
       command.dispose();
+      migrate.dispose();
       for (const panel of [...panels.values()]) {
         panel.dispose();
       }
     },
   };
+}
+
+async function migrateTarget(target: ConfigTarget, panel: ConfigEditorPanel | undefined): Promise<void> {
+  const root = target.uri.fsPath;
+  const entries = await readdir(root);
+  const name = configFileName(entries);
+  if (!entries.includes(name)) {
+    void vscode.window.showInformationMessage(`${target.name} has no configuration file to migrate.`);
+    return;
+  }
+  if (documentFormat(await readFile(path.join(root, name), "utf8")) === 2) {
+    void vscode.window.showInformationMessage(`${name} of ${target.name} already uses the format 2.`);
+    return;
+  }
+  if (!(await supportsConfigMigrate(executableName(), root))) {
+    throw new Error("This outskirts cannot migrate a configuration file (outskirts config migrate). Update outskirts to migrate it.");
+  }
+  if (vscode.workspace.textDocuments.some((document) => document.uri.fsPath === path.join(root, name) && document.isDirty)) {
+    throw new Error(`${name} has unsaved changes in an editor. Save or revert them, then migrate again.`);
+  }
+  const result = await migrateConfig(executableName(), root, name);
+  if (result.state === "failed") {
+    throw new Error(result.message);
+  }
+  if (panel !== undefined) {
+    await panel.receive({ type: "reload" });
+  }
+  void vscode.window.showInformationMessage(`Migrated ${name} of ${target.name} to the format 2.`);
 }
 
 export class ConfigEditorPanel {
@@ -175,10 +216,10 @@ export class ConfigEditorPanel {
       case "dismiss":
         await this.dismiss(received.id);
         return;
+      case "migrate":
+        this.current = this.migrate();
+        return this.current;
       case "draft":
-        if (this.format === 2) {
-          return;
-        }
         this.panel.title = this.title(received.changes !== null);
         this.pendingDraft = { changes: received.changes };
         clearTimeout(this.draftTimer);
@@ -231,7 +272,8 @@ export class ConfigEditorPanel {
   private async load(reason: StateReason): Promise<void> {
     try {
       const text = await this.readFile();
-      const format = documentFormat(text);
+      const migrate = await supportsConfigMigrate(executableName(), this.root);
+      const format = this.fileExists ? documentFormat(text) : await newFileFormat(Promise.resolve(migrate));
       if (this.loaded === undefined || this.loaded.schema.format !== format || reason === "open" || reason === "reload") {
         this.loaded = await loadSchema(executableName(), this.root, format);
       }
@@ -247,7 +289,7 @@ export class ConfigEditorPanel {
       this.lastText = text;
       this.configured = new Set([...Object.keys(contents.values), ...Object.keys(contents.complex)]);
       const draft =
-        reason === "open" && error === undefined && format === 1
+        reason === "open" && error === undefined
           ? restoreDraft(this.drafts()[this.target.key], text, schema.options, contents.values, new Set(Object.keys(contents.complex)))
           : undefined;
       const state: EditorState = {
@@ -255,7 +297,7 @@ export class ConfigEditorPanel {
         file: this.fileName,
         fileExists: this.fileExists,
         format,
-        readOnly: format === 2 ? formatTwoReadOnly(this.fileName) : undefined,
+        canMigrate: this.fileExists && format === 1 && error === undefined && migrate,
         version,
         options: schema.options.slice(),
         saved: contents.values,
@@ -282,10 +324,6 @@ export class ConfigEditorPanel {
     if (this.loaded === undefined) {
       return;
     }
-    if (this.format === 2) {
-      this.post({ type: "recommendations", recommendations: [], scanning: false });
-      return;
-    }
     const keys = new Set(this.loaded.schema.options.map((option) => option.key));
     if (this.summary === undefined) {
       this.post({ type: "recommendations", recommendations: [], scanning: true });
@@ -299,6 +337,7 @@ export class ConfigEditorPanel {
       fileExists: this.fileExists,
       fileName: this.fileName,
       dismissed: new Set(this.dismissed()),
+      format: this.format,
     });
     this.post({ type: "recommendations", recommendations, scanning: false });
   }
@@ -317,10 +356,6 @@ export class ConfigEditorPanel {
     if (this.loaded === undefined) {
       return;
     }
-    if (this.format === 2) {
-      this.post({ type: "saveFailed", message: formatTwoReadOnly(this.fileName) });
-      return;
-    }
     try {
       const open = vscode.workspace.textDocuments.find((document) => document.uri.fsPath === this.file);
       if (open?.isDirty === true) {
@@ -332,7 +367,8 @@ export class ConfigEditorPanel {
         values[key] = value ?? undefined;
       }
       const header = this.fileExists ? undefined : schemaComment(this.loaded.schema.id);
-      const updated = updateConfig(text, this.loaded.schema.options, values, header);
+      const update = this.format === 2 ? updateFormatTwoConfig : updateConfig;
+      const updated = update(text, this.loaded.schema.options, values, header);
       if (updated !== text || !this.fileExists) {
         this.lastText = updated;
         await vscode.workspace.fs.writeFile(vscode.Uri.file(this.file), Buffer.from(updated, "utf8"));
@@ -345,6 +381,26 @@ export class ConfigEditorPanel {
     this.pendingDraft = undefined;
     await this.storeDraft(undefined);
     await this.load("saved");
+  }
+
+  async migrate(): Promise<void> {
+    try {
+      const open = vscode.workspace.textDocuments.find((document) => document.uri.fsPath === this.file);
+      if (open?.isDirty === true) {
+        throw new Error(`${this.fileName} has unsaved changes in an editor. Save or revert them, then migrate again.`);
+      }
+      const result = await migrateConfig(executableName(), this.root, this.fileName);
+      if (result.state === "failed") {
+        throw new Error(result.message);
+      }
+    } catch (problem) {
+      this.post({ type: "migrateFailed", message: message(problem) });
+      return;
+    }
+    clearTimeout(this.draftTimer);
+    this.pendingDraft = undefined;
+    await this.storeDraft(undefined);
+    await this.load("migrated");
   }
 
   private scheduleExternal(): void {
