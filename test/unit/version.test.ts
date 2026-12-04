@@ -1,5 +1,5 @@
 import * as assert from "node:assert/strict";
-import { parseVersion, printsAbsolutePathsWhenAsked, printsResultsWhenAsked } from "../../src/version";
+import { buildsOneVariantWhenAsked, parseVersion, printsAbsolutePathsWhenAsked, printsResultsWhenAsked } from "../../src/version";
 
 describe("parseVersion", () => {
   it("reads a bare version", () => {
@@ -37,6 +37,17 @@ describe("printsAbsolutePathsWhenAsked", () => {
     }
     for (const version of ["3.13.2", "3.9", "2.99.99", "nope"]) {
       assert.equal(printsAbsolutePathsWhenAsked(version), false, version);
+    }
+  });
+});
+
+describe("buildsOneVariantWhenAsked", () => {
+  it("is true from 3.28.0, the first to accept --no-every-variant", () => {
+    for (const version of ["3.28.0", "3.28", "3.32.0", "4.0.0"]) {
+      assert.equal(buildsOneVariantWhenAsked(version), true, version);
+    }
+    for (const version of ["3.27.9", "3.24.1", "2.99.99", "nope"]) {
+      assert.equal(buildsOneVariantWhenAsked(version), false, version);
     }
   });
 });

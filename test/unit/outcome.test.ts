@@ -35,6 +35,17 @@ describe("interpretRun", () => {
     );
   });
 
+  it("asks for a full scan when a variant was never built under --skip-build", () => {
+    const stderr = "Error: No index store for the variant 'iOS Simulator Debug' in /tmp/DerivedData/App-iOS: build it first by scanning without '--skip-build'.\n";
+    assert.throws(
+      () => interpretRun({ exitCode: 1, stdout: "", stderr }),
+      (error: unknown) =>
+        error instanceof ScanFailedError &&
+        error.message.includes("No index store for the variant 'iOS Simulator Debug'") &&
+        error.message.includes("run a full scan without --skip-build"),
+    );
+  });
+
   it("tells how to name the Xcode project when outskirts cannot identify it", () => {
     const stderr = "Error: Failed to identify project in the current directory. For Xcode projects use the '--project' option.\n";
     assert.throws(

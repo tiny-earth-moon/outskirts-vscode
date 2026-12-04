@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { resolveExecutable } from "../../src/executable";
-import { buildScanArguments } from "../../src/scanArguments";
+import { buildScanArguments, scansOneVariantOnSave } from "../../src/scanArguments";
 
 describe("buildScanArguments", () => {
   it("asks for quiet JSON and appends the extra arguments", () => {
@@ -50,5 +50,33 @@ describe("resolveExecutable", () => {
 
   it("rejects an empty value", () => {
     assert.throws(() => resolveExecutable({ globalValue: " " }));
+  });
+});
+
+describe("buildScanArguments for a scan of a single variant", () => {
+  it("asks for one variant before the extra arguments", () => {
+    assert.deepEqual(buildScanArguments(["--schemes", "App"], { skipBuild: true, oneVariant: true }), [
+      "scan", "--format", "json", "--quiet", "--skip-build", "--no-every-variant", "--schemes", "App",
+    ]);
+    assert.equal(buildScanArguments([]).includes("--no-every-variant"), false);
+  });
+});
+
+describe("scansOneVariantOnSave", () => {
+  it("scans one variant on save with an outskirts that accepts --no-every-variant", () => {
+    assert.equal(scansOneVariantOnSave(true, true, ["--schemes", "App"]), true);
+  });
+
+  it("never passes --no-every-variant to an outskirts that does not know it", () => {
+    assert.equal(scansOneVariantOnSave(true, false, []), false);
+  });
+
+  it("keeps the scan started by hand complete", () => {
+    assert.equal(scansOneVariantOnSave(false, true, []), false);
+  });
+
+  it("keeps the choice of the extra arguments", () => {
+    assert.equal(scansOneVariantOnSave(true, true, ["--every-variant"]), false);
+    assert.equal(scansOneVariantOnSave(true, true, ["--no-every-variant"]), false);
   });
 });

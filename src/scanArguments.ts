@@ -1,5 +1,6 @@
 export interface ScanOptions {
   skipBuild?: boolean;
+  oneVariant?: boolean;
   project?: readonly string[];
   printResults?: boolean;
   absolutePaths?: boolean;
@@ -12,9 +13,14 @@ export function buildScanArguments(extra: readonly string[], options: ScanOption
     "json",
     "--quiet",
     ...(options.skipBuild === true ? ["--skip-build"] : []),
+    ...(options.oneVariant === true ? ["--no-every-variant"] : []),
     ...(options.project ?? []),
     ...(options.printResults === true ? ["--no-skip-stdout-results"] : []),
     ...(options.absolutePaths === true ? ["--no-relative-results"] : []),
     ...extra,
   ];
+}
+
+export function scansOneVariantOnSave(onSave: boolean, knowsOneVariant: boolean, extra: readonly string[]): boolean {
+  return onSave && knowsOneVariant && !extra.some((argument) => argument === "--every-variant" || argument === "--no-every-variant");
 }
