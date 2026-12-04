@@ -1,3 +1,5 @@
+import type { ConfigFormat } from "./configValues";
+
 export type OptionKind = "boolean" | "string" | "integer" | "list" | "enum";
 
 export type OptionValue = boolean | string | number | readonly string[];
@@ -17,8 +19,11 @@ export interface ConfigOption {
 
 export interface ConfigSchema {
   id: string | undefined;
+  format: ConfigFormat;
   options: readonly ConfigOption[];
 }
+
+export const formatTwoSections = ["project", "build", "exclude", "rules", "retain", "analysis", "report", "baseline", "variants"] as const;
 
 export const sections = [
   "Project & build",
@@ -158,40 +163,87 @@ function defaultOf(kind: OptionKind, value: unknown): OptionValue | undefined {
   }
 }
 
-export function parseSchema(text: string): ConfigSchema {
+function optionOf(key: string, section: string, property: Json): ConfigOption | undefined {
+  const kind = kindOf(property);
+  if (kind === undefined) {
+    return undefined;
+  }
+  const option: ConfigOption = {
+    key,
+    section,
+    description: typeof property.description === "string" ? property.description : "",
+    kind,
+    defaultValue: defaultOf(kind, property.default),
+  };
+  if (kind === "enum") {
+    option.choices = (property.enum as string[]).slice();
+  }
+  if (kind === "boolean" && types(property).includes("array")) {
+    option.acceptsList = true;
+  }
+  if (kind === "list" && Array.isArray(option.defaultValue) && option.defaultValue.length > 0 && isAdditive(key, option.description)) {
+    option.builtIn = option.defaultValue;
+    option.defaultValue = [];
+  }
+  return option;
+}
+
+function parseObject(text: string): Json & { properties: Json } {
   const parsed: unknown = JSON.parse(text);
   if (!isObject(parsed) || !isObject(parsed.properties)) {
     throw new Error("The configuration schema has no properties.");
   }
+  return parsed as Json & { properties: Json };
+}
+
+function schemaId(parsed: Json): string | undefined {
+  return typeof parsed.$id === "string" ? parsed.$id : undefined;
+}
+
+export function parseSchema(text: string): ConfigSchema {
+  const parsed = parseObject(text);
   const options: ConfigOption[] = [];
   for (const [key, property] of Object.entries(parsed.properties)) {
-    if (!isObject(property)) {
-      continue;
+    const option = isObject(property) ? optionOf(key, sectionOf(key), property) : undefined;
+    if (option !== undefined) {
+      options.push(option);
     }
-    const kind = kindOf(property);
-    if (kind === undefined) {
-      continue;
-    }
-    const option: ConfigOption = {
-      key,
-      section: sectionOf(key),
-      description: typeof property.description === "string" ? property.description : "",
-      kind,
-      defaultValue: defaultOf(kind, property.default),
-    };
-    if (kind === "enum") {
-      option.choices = (property.enum as string[]).slice();
-    }
-    if (kind === "boolean" && types(property).includes("array")) {
-      option.acceptsList = true;
-    }
-    if (kind === "list" && Array.isArray(option.defaultValue) && option.defaultValue.length > 0 && isAdditive(key, option.description)) {
-      option.builtIn = option.defaultValue;
-      option.defaultValue = [];
-    }
-    options.push(option);
   }
-  return { id: typeof parsed.$id === "string" ? parsed.$id : undefined, options };
+  return { id: schemaId(parsed), format: 1, options };
+}
+
+function resolved(property: Json, definitions: Json): Json {
+  const reference = property.$ref;
+  if (typeof reference !== "string" || !reference.startsWith("#/definitions/")) {
+    return property;
+  }
+  const target = definitions[reference.slice("#/definitions/".length)];
+  return isObject(target) ? { ...target, ...property, description: property.description ?? target.description } : property;
+}
+
+export function parseFormatTwoSchema(text: string): ConfigSchema {
+  const parsed = parseObject(text);
+  const definitions = isObject(parsed.definitions) ? parsed.definitions : {};
+  const options: ConfigOption[] = [];
+  for (const [section, value] of Object.entries(parsed.properties)) {
+    if (!isObject(value) || !isObject(value.properties)) {
+      continue;
+    }
+    for (const [name, property] of Object.entries(value.properties)) {
+      const option = isObject(property) ? optionOf(`${section}.${name}`, section, resolved(property, definitions)) : undefined;
+      if (option !== undefined) {
+        options.push(option);
+      }
+    }
+  }
+  if (options.length === 0) {
+    throw new Error("The configuration schema of the format 2 has no sections.");
+  }
+  return { id: schemaId(parsed), format: 2, options };
+}
+
+export function parseSchemaOf(text: string, format: ConfigFormat): ConfigSchema {
+  return format === 2 ? parseFormatTwoSchema(text) : parseSchema(text);
 }
 
 export function sameValue(a: OptionValue | undefined, b: OptionValue | undefined): boolean {

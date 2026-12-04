@@ -96,22 +96,24 @@ function dirty(): boolean {
 }
 
 function canSave(): boolean {
-  return state !== undefined && state.error === undefined && !saving && invalid.size === 0 && (dirty() || !state.fileExists);
+  return state !== undefined && state.error === undefined && state.readOnly === undefined && !saving && invalid.size === 0 && (dirty() || !state.fileExists);
 }
 
 function updateStatus(): void {
   const count = Object.keys(changes()).length;
   const isDirty = dirty();
   if (parts.status !== undefined) {
-    parts.status.textContent = saving
-      ? "Saving…"
-      : invalid.size > 0
-        ? `${String(invalid.size)} invalid value${invalid.size === 1 ? "" : "s"}`
-        : count > 0
-          ? `${String(count)} unsaved change${count === 1 ? "" : "s"}`
-          : state?.fileExists === false
-            ? "Not created yet"
-            : "Saved";
+    parts.status.textContent = state?.readOnly !== undefined
+      ? "Read only"
+      : saving
+        ? "Saving…"
+        : invalid.size > 0
+          ? `${String(invalid.size)} invalid value${invalid.size === 1 ? "" : "s"}`
+          : count > 0
+            ? `${String(count)} unsaved change${count === 1 ? "" : "s"}`
+            : state?.fileExists === false
+              ? "Not created yet"
+              : "Saved";
     parts.status.className = `status${isDirty ? " dirty" : ""}`;
   }
   if (parts.save !== undefined) {
@@ -407,7 +409,9 @@ function renderBanner(): void {
     return;
   }
   const shown: Banner | undefined =
-    state?.error !== undefined ? { kind: "error", text: state.error, actions: [{ label: "Open as YAML", run: openYaml, primary: true }] } : banner;
+    state?.error !== undefined
+      ? { kind: "error", text: state.error, actions: [{ label: "Open as YAML", run: openYaml, primary: true }] }
+      : banner ?? (state?.readOnly === undefined ? undefined : { kind: "info", text: state.readOnly, actions: [{ label: "Open as YAML", run: openYaml, primary: true }] });
   if (shown === undefined) {
     parts.banner.replaceChildren();
     return;
@@ -560,7 +564,7 @@ function refresh(): void {
     parts.subtitle.textContent = details.join(" · ");
   }
   if (parts.fieldset !== undefined) {
-    parts.fieldset.disabled = state.error !== undefined;
+    parts.fieldset.disabled = state.error !== undefined || state.readOnly !== undefined;
   }
   renderBanner();
   renderCheck();

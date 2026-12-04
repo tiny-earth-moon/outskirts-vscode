@@ -2,6 +2,7 @@ import type { OtherKey } from "./configDocument";
 import type { RestoredDraft } from "./configDraft";
 import type { Recommendation } from "./configRecommendations";
 import type { ConfigOption, OptionValue } from "./configSchema";
+import type { ConfigFormat } from "./configValues";
 
 export interface CheckResult {
   state: "valid" | "problems" | "unavailable";
@@ -12,6 +13,8 @@ export interface EditorState {
   project: string;
   file: string;
   fileExists: boolean;
+  format: ConfigFormat;
+  readOnly?: string;
   version: string | undefined;
   options: ConfigOption[];
   saved: Record<string, OptionValue>;
