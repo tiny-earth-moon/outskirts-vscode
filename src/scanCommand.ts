@@ -4,7 +4,7 @@ import { toFindings } from "./findings";
 import { exitDescription, interpretRun } from "./outcome";
 import { ResultsStore } from "./resultsStore";
 import { CancelledError, runProcess } from "./runProcess";
-import { buildScanArguments } from "./scanArguments";
+import { buildScanArguments, configuredEveryVariant, scansOneVariantOnSave } from "./scanArguments";
 import { resolveExecutable } from "./executable";
 import { Project } from "./project";
 import { scanSummary, sequenceSummary } from "./summary";
@@ -22,6 +22,8 @@ import { readConfigFile } from "./baselineConfig";
 import { FixTarget } from "./results";
 import { readScanConfig, redirectSources } from "./resultsRedirect";
 
+const oneVariantNotice = "Scan on save builds a single variant (--no-every-variant) to stay fast: its results can miss what other platforms or configurations use, and saved files stay marked stale until a full scan (Scan Project), which builds every variant.";
+
 export interface ScanOverrides {
   arguments?: readonly string[];
   skipBuild?: boolean;
@@ -33,6 +35,7 @@ export class Scanner {
   private cancelled = false;
   private removed: string | undefined;
   private onSave = false;
+  private oneVariantNoticeShown = false;
   private readonly errors = new Map<string, ScanError>();
   private readonly baselines = new Set<string>();
   private readonly runningChanged = new vscode.EventEmitter<boolean>();
@@ -157,8 +160,19 @@ export class Scanner {
     const version = await probeVersion(executable, cwd);
     const skipBuild = overrides.skipBuild === true || config.get<boolean>("skipBuild", false);
     const onSave = overrides.onSave === true;
+    const oneVariant = scansOneVariantOnSave(
+      version.state === "found" ? version.version : undefined,
+      onSave ? await this.configEveryVariant(cwd, extra) : undefined,
+      [...extra, ...(overrides.arguments ?? [])],
+      onSave,
+    );
+    if (oneVariant && !this.oneVariantNoticeShown) {
+      this.oneVariantNoticeShown = true;
+      void vscode.window.showInformationMessage(oneVariantNotice);
+    }
     const args = buildScanArguments([...extra, ...(overrides.arguments ?? [])], {
       skipBuild,
+      oneVariant,
       project: projectArguments(await readProjectFolder(cwd), extra),
       printResults: version.state === "found" && printsResultsWhenAsked(version.version),
       absolutePaths: version.state === "found" && printsAbsolutePathsWhenAsked(version.version),
@@ -187,7 +201,7 @@ export class Scanner {
       this.output.appendLine(message);
     });
     await this.noteBaseline(project.key, cwd, extra);
-    this.store.set(project.key, findings, severity, Date.now(), onSave && skipBuild);
+    this.store.set(project.key, findings, severity, Date.now(), onSave && (skipBuild || oneVariant));
     return findings.length;
   }
 
@@ -200,6 +214,15 @@ export class Scanner {
     } catch (error) {
       this.output.appendLine(`Could not read the configuration file: ${error instanceof Error ? error.message : String(error)}`);
       return ["configuration"];
+    }
+  }
+
+  private async configEveryVariant(cwd: string, extra: readonly string[]): Promise<boolean | undefined> {
+    try {
+      return configuredEveryVariant(await readScanConfig(cwd, extra));
+    } catch (error) {
+      this.output.appendLine(`Could not read every_variant in the configuration file: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
     }
   }
 

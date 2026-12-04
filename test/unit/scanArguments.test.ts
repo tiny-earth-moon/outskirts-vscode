@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { resolveExecutable } from "../../src/executable";
-import { buildScanArguments } from "../../src/scanArguments";
+import { buildScanArguments, configuredEveryVariant, scansOneVariantOnSave } from "../../src/scanArguments";
 
 describe("buildScanArguments", () => {
   it("asks for quiet JSON and appends the extra arguments", () => {
@@ -50,5 +50,61 @@ describe("resolveExecutable", () => {
 
   it("rejects an empty value", () => {
     assert.throws(() => resolveExecutable({ globalValue: " " }));
+  });
+});
+
+describe("buildScanArguments for a scan of a single variant", () => {
+  it("asks for one variant before the extra arguments", () => {
+    assert.deepEqual(buildScanArguments(["--schemes", "App"], { skipBuild: true, oneVariant: true }), [
+      "scan", "--format", "json", "--quiet", "--skip-build", "--no-every-variant", "--schemes", "App",
+    ]);
+    assert.equal(buildScanArguments([]).includes("--no-every-variant"), false);
+  });
+});
+
+describe("configuredEveryVariant", () => {
+  it("reads every_variant from the configuration", () => {
+    assert.equal(configuredEveryVariant("every_variant: true\n"), true);
+    assert.equal(configuredEveryVariant("every_variant: false\n"), false);
+  });
+
+  it("is undefined without a file, without the key or with a file that is not valid YAML", () => {
+    assert.equal(configuredEveryVariant(undefined), undefined);
+    assert.equal(configuredEveryVariant("schemes: [App]\n"), undefined);
+    assert.equal(configuredEveryVariant("every_variant: [\n"), undefined);
+  });
+});
+
+describe("scansOneVariantOnSave", () => {
+  it("leaves a 3.x scan without every_variant alone, as it builds one variant already", () => {
+    assert.equal(scansOneVariantOnSave("3.31.0", undefined, [], true), false);
+    assert.equal(scansOneVariantOnSave("3.31.0", false, [], true), false);
+  });
+
+  it("scans one variant on save when the configuration of a 3.28.0 or later asks for every variant", () => {
+    assert.equal(scansOneVariantOnSave("3.31.0", true, ["--schemes", "App"], true), true);
+    assert.equal(scansOneVariantOnSave("3.28.0", true, [], true), true);
+  });
+
+  it("scans one variant on save from 4.0, which builds every variant by default", () => {
+    assert.equal(scansOneVariantOnSave("4.0.0", undefined, [], true), true);
+  });
+
+  it("follows every_variant: false from 4.0", () => {
+    assert.equal(scansOneVariantOnSave("4.0.0", false, [], true), false);
+  });
+
+  it("never passes --no-every-variant to an outskirts that does not know it", () => {
+    assert.equal(scansOneVariantOnSave("3.27.0", true, [], true), false);
+    assert.equal(scansOneVariantOnSave(undefined, true, [], true), false);
+  });
+
+  it("keeps the scan started by hand complete", () => {
+    assert.equal(scansOneVariantOnSave("4.0.0", true, [], false), false);
+  });
+
+  it("keeps the choice of the extra arguments", () => {
+    assert.equal(scansOneVariantOnSave("4.0.0", undefined, ["--every-variant"], true), false);
+    assert.equal(scansOneVariantOnSave("4.0.0", undefined, ["--no-every-variant"], true), false);
   });
 });

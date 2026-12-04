@@ -121,6 +121,8 @@ With `outskirts.scanOnSave` set to `project`, saving a Swift file rescans its pr
 
 The scan uses the project's normal mode. With `outskirts.skipBuild`, outskirts reads the index of the last build, which saving does not update: the results follow the last build, the saved files stay marked stale until a scan that builds, and a message says so once per session.
 
+When the scan builds every variant (`every_variant: true` in the configuration file, or the default from outskirts 4.0 unless it says `every_variant: false`), the scan on save builds a single variant (`--no-every-variant`, outskirts 3.28.0 or later), unless Extra arguments already pass `--every-variant` or `--no-every-variant`: the saved files stay marked stale until a scan started by hand, which covers every variant and can take longer. A message says so once per session.
+
 ## Settings
 
 | Setting | Default | Description |
@@ -128,7 +130,7 @@ The scan uses the project's normal mode. With `outskirts.skipBuild`, outskirts r
 | `outskirts.path` | `outskirts` | Absolute path of the executable (a leading `~` is the home folder), or its name, looked up on the PATH and never in the project folder. |
 | `outskirts.arguments` | `[]` | Extra arguments for `outskirts scan`, e.g. `["--schemes", "App"]`, after the ones the extension passes (`--project`: see [Several projects](#several-projects)). |
 | `outskirts.skipBuild` | `false` | Reuse the existing index instead of building the project (`--skip-build`). |
-| `outskirts.scanOnSave` | `off` | `project` rescans the project of a saved Swift file (see [Scan on save](#scan-on-save)). |
+| `outskirts.scanOnSave` | `off` | `project` rescans the project of a saved Swift file, building a single variant when every variant is built (see [Scan on save](#scan-on-save)). |
 | `outskirts.scanOnSaveDelay` | `1500` | Milliseconds after the last save before that scan (at least 500). |
 | `outskirts.severity` | `warning` | `error`, `warning`, `information` or `hint`. |
 | `outskirts.severityByKind` | `{}` | Severity per kind of result (`unused`, `missingFinal`, `redundantPublicAccessibility`…), overriding `outskirts.severity`; `off` hides the kind from the Problems panel, not from Results. Example: `{ "missingFinal": "hint", "redundantPublicAccessibility": "off" }`. |

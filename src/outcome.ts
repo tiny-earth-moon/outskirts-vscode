@@ -24,6 +24,7 @@ export function exitDescription(run: Pick<ProcessRun, "exitCode" | "signal">): s
 }
 
 const hints: readonly [string, string][] = [
+  ["No index store for the variant '", "A variant was never built: run a full scan without --skip-build (outskirts.skipBuild or Extra arguments) to build every variant once."],
   ["Failed to identify project", "Name the Xcode project or workspace with \"--project <name>\" in Extra arguments, or \"project:\" in .outskirts.yml."],
   ["'--schemes' option is required", "Name the schemes to build with \"--schemes <scheme>\" in Extra arguments, or \"schemes:\" in .outskirts.yml."],
 ];
