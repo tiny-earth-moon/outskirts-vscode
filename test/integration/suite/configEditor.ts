@@ -66,6 +66,34 @@ export function describeConfigEditor(): void {
       assert.deepEqual(last(panel, "state")?.state.saved, { quiet: true, format: "json" });
     });
 
+    it("shows a file of the format 2 by section, read only, and refuses to save it", async () => {
+      await activateWithFake();
+      const text = "version: 2\nproject:\n  schemes: [Demo]\nreport:\n  strict: true\n";
+      writeFileSync(file, text);
+      const panel = await vscode.commands.executeCommand<ConfigEditorPanel | undefined>("outskirts.editConfiguration", vscode.Uri.file(folder));
+      assert.ok(panel);
+      await panel.current;
+      const opened = last(panel, "state");
+      assert.ok(opened);
+      assert.equal(opened.state.format, 2);
+      assert.match(opened.state.readOnly ?? "", /Edit \.outskirts\.yml directly/);
+      assert.deepEqual(opened.state.saved, { "project.schemes": ["Demo"], "report.strict": true });
+      assert.ok(opened.state.options.some((option) => option.key === "variants.every" && option.section === "variants"));
+      assert.deepEqual(last(panel, "recommendations")?.recommendations, []);
+
+      await panel.receive({ type: "save", changes: { "report.strict": false } });
+      assert.equal(readFileSync(file, "utf8"), text);
+      assert.match(last(panel, "saveFailed")?.message ?? "", /cannot change them yet/);
+
+      writeFileSync(file, "strict: true\n");
+      await waitFor(() => last(panel, "state")?.state.format === 1);
+      await panel.current;
+      const formatOne = last(panel, "state");
+      assert.equal(formatOne?.state.options.length, 78);
+      assert.equal(formatOne.state.readOnly, undefined);
+      assert.deepEqual(formatOne.state.saved, { strict: true });
+    });
+
     it("reopens the same editor for the same folder, remembers dismissals and creates nothing until saved", async () => {
       await activateWithFake();
       const other = mkdtempSync(path.join(os.tmpdir(), "outskirts-config-"));

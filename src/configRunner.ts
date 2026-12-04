@@ -2,11 +2,11 @@ import { execFile, ExecFileException } from "node:child_process";
 import { currentSearchEnvironment, resolveOnPath } from "./commandPath";
 import { parseCheck } from "./configCheck";
 import { CheckResult } from "./configMessages";
-import { ConfigSchema, parseSchema } from "./configSchema";
-import { ConfigValues, parsePrintedConfig } from "./configValues";
+import { ConfigSchema, parseSchemaOf } from "./configSchema";
+import { ConfigFormat, ConfigValues, parsePrintedConfig } from "./configValues";
 import { parseVersion } from "./version";
 
-interface Output {
+export interface Output {
   exitCode: number | null;
   stdout: string;
   stderr: string;
@@ -29,30 +29,48 @@ export interface LoadedSchema {
 
 const cache = new Map<string, Promise<ConfigSchema>>();
 
-export async function loadSchema(executable: string, cwd: string): Promise<LoadedSchema> {
+export type RunCommand = (args: string[]) => Promise<Output>;
+
+export async function loadSchema(executable: string, cwd: string, format: ConfigFormat = 1): Promise<LoadedSchema> {
   const command = resolveOnPath(executable, currentSearchEnvironment());
   const versionOutput = await run(command, ["version"], cwd, 10000);
   const version = versionOutput.exitCode === 0 ? parseVersion(versionOutput.stdout) : undefined;
-  const key = `${command}\u0000${version ?? "unknown"}`;
+  const key = `${command}\u0000${version ?? "unknown"}\u0000${String(format)}`;
   let schema = cache.get(key);
   if (schema === undefined || version === undefined) {
-    schema = fetchSchema(command, cwd, version);
+    schema = fetchSchema((args) => run(command, args, cwd, 15000), format, version);
     cache.set(key, schema);
     schema.catch(() => cache.delete(key));
   }
   return { schema: await schema, version };
 }
 
-async function fetchSchema(command: string, cwd: string, version: string | undefined): Promise<ConfigSchema> {
-  const output = await run(command, ["config", "schema"], cwd, 15000);
-  if (output.exitCode !== 0) {
-    const detail = output.stderr.trim().split("\n").at(0) ?? output.error?.message ?? "";
+function firstLine(output: Output): string {
+  return output.stderr.trim().split("\n").at(0) ?? output.error?.message ?? "";
+}
+
+export async function fetchSchema(runCommand: RunCommand, format: ConfigFormat, version: string | undefined): Promise<ConfigSchema> {
+  const named = `outskirts${version === undefined ? "" : ` ${version}`}`;
+  const versioned = await runCommand(["config", "schema", "--version", String(format)]);
+  if (versioned.exitCode === 0) {
+    return parseSchemaOf(versioned.stdout, format);
+  }
+  if (format === 2) {
+    const detail = firstLine(versioned);
     throw new Error(
-      `outskirts${version === undefined ? "" : ` ${version}`} did not print its configuration schema (outskirts config schema)` +
+      `${named} did not print the schema of the format 2 (outskirts config schema --version 2)` +
+        `${detail === "" ? "" : `: ${detail}`}. Update outskirts to see a configuration file of the format 2 here.`,
+    );
+  }
+  const output = await runCommand(["config", "schema"]);
+  if (output.exitCode !== 0) {
+    const detail = firstLine(output);
+    throw new Error(
+      `${named} did not print its configuration schema (outskirts config schema)` +
         `${detail === "" ? "" : `: ${detail}`}. Update outskirts to edit the configuration here.`,
     );
   }
-  return parseSchema(output.stdout);
+  return parseSchemaOf(output.stdout, 1);
 }
 
 export async function checkConfig(executable: string, root: string, file: string): Promise<CheckResult> {

@@ -1,5 +1,6 @@
 import { Document, isMap, isNode, isScalar, Pair, parseDocument, YAMLMap } from "yaml";
-import { ConfigOption, FormValues, isDefault, OptionValue, sameValue } from "./configSchema";
+import { ConfigOption, FormValues, formatTwoSections, isDefault, OptionValue, sameValue } from "./configSchema";
+import { ConfigFormat, configFormat } from "./configValues";
 
 const format = { lineWidth: 0, flowCollectionPadding: false } as const;
 
@@ -60,6 +61,59 @@ function parse(text: string): Document {
   return document;
 }
 
+export function documentFormat(text: string): ConfigFormat {
+  const document = parseDocument(text);
+  if (document.errors.length > 0 || !isMap(document.contents)) {
+    return 1;
+  }
+  const data: unknown = document.toJS();
+  return typeof data === "object" && data !== null ? configFormat(data as Record<string, unknown>) : 1;
+}
+
+export function formatTwoReadOnly(fileName: string): string {
+  return `${fileName} uses the format 2 (version: 2): this editor shows its settings but cannot change them yet. Edit ${fileName} directly.`;
+}
+
+export function readFormatTwoConfig(text: string, options: readonly ConfigOption[]): ConfigContents {
+  const document = parse(text);
+  const contents: ConfigContents = { values: {}, complex: {}, other: [] };
+  if (!isMap(document.contents)) {
+    return contents;
+  }
+  const known = new Set(options.map((option) => option.key));
+  for (const option of options) {
+    const path = option.key.split(".");
+    if (!document.hasIn(path)) {
+      continue;
+    }
+    const raw = toJson(document.getIn(path, true));
+    const value = normalizeValue(option, raw);
+    if (value === undefined) {
+      contents.complex[option.key] = new Document({ [path[0]]: { [path[1]]: raw } }).toString(format).trimEnd();
+    } else {
+      contents.values[option.key] = value;
+    }
+  }
+  for (const pair of document.contents.items) {
+    const section = keyOf(pair);
+    if (section === "version") {
+      continue;
+    }
+    const raw = toJson(pair.value);
+    if (!(formatTwoSections as readonly string[]).includes(section) || !isMap(pair.value)) {
+      contents.other.push({ key: section, text: pairText(section, raw) });
+      continue;
+    }
+    for (const nested of pair.value.items) {
+      const key = `${section}.${keyOf(nested)}`;
+      if (!known.has(key)) {
+        contents.other.push({ key, text: new Document({ [section]: { [keyOf(nested)]: toJson(nested.value) } }).toString(format).trimEnd() });
+      }
+    }
+  }
+  return contents;
+}
+
 export function readConfig(text: string, options: readonly ConfigOption[]): ConfigContents {
   const document = parse(text);
   const byKey = new Map(options.map((option) => [option.key, option]));
@@ -98,6 +152,9 @@ export function updateConfig(
   header?: string,
 ): string {
   const document = parse(text);
+  if (isMap(document.contents) && document.contents.get("version") === 2) {
+    throw new Error("This editor cannot change a configuration file of the format 2 (version: 2) yet. Edit the file directly.");
+  }
   if (!isMap(document.contents)) {
     document.contents = document.createNode({});
     if (text.trim() === "" && header !== undefined) {

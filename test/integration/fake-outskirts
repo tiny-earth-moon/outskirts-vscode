@@ -6,7 +6,8 @@ const [command, subcommand] = process.argv.slice(2);
 if (command === "version") {
   process.stdout.write("3.24.0\n");
 } else if (command === "config" && subcommand === "schema") {
-  process.stdout.write(readFileSync(path.join(fixtures, "config-schema.json"), "utf8"));
+  const formatTwo = process.argv.slice(4).join(" ") === "--version 2";
+  process.stdout.write(readFileSync(path.join(fixtures, formatTwo ? "config-schema-v2.json" : "config-schema.json"), "utf8"));
 } else if (command === "config" && subcommand === "check") {
   const args = process.argv.slice(4);
   const file = args[args.indexOf("--config") + 1] ?? ".outskirts.yml";

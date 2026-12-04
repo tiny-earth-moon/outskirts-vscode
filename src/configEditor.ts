@@ -1,7 +1,17 @@
 import { readdir, readFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { ConfigContents, configFileName, configFileNames, readConfig, schemaComment, updateConfig } from "./configDocument";
+import {
+  ConfigContents,
+  configFileName,
+  configFileNames,
+  documentFormat,
+  formatTwoReadOnly,
+  readConfig,
+  readFormatTwoConfig,
+  schemaComment,
+  updateConfig,
+} from "./configDocument";
 import { Draft, makeDraft, restoreDraft } from "./configDraft";
 import { editorHtml, makeNonce } from "./configEditorHtml";
 import { EditorState, HostMessage, StateReason, ViewMessage, WireValue } from "./configMessages";
@@ -9,6 +19,7 @@ import { ProjectSummary, recommend } from "./configRecommendations";
 import { ExecutableNotFoundError } from "./commandPath";
 import { checkConfig, LoadedSchema, loadSchema } from "./configRunner";
 import { OptionValue } from "./configSchema";
+import { ConfigFormat } from "./configValues";
 import { installHint } from "./optionsModel";
 import { executableName } from "./optionsTree";
 import { pickOneProject } from "./pickFolder";
@@ -81,6 +92,7 @@ export class ConfigEditorPanel {
   private ready = false;
   private disposed = false;
   private loaded: LoadedSchema | undefined;
+  private format: ConfigFormat = 1;
   private fileName: string = configFileNames[0];
   private fileExists = false;
   private lastText: string | undefined;
@@ -164,6 +176,9 @@ export class ConfigEditorPanel {
         await this.dismiss(received.id);
         return;
       case "draft":
+        if (this.format === 2) {
+          return;
+        }
         this.panel.title = this.title(received.changes !== null);
         this.pendingDraft = { changes: received.changes };
         clearTimeout(this.draftTimer);
@@ -216,27 +231,31 @@ export class ConfigEditorPanel {
   private async load(reason: StateReason): Promise<void> {
     try {
       const text = await this.readFile();
-      if (this.loaded === undefined || reason === "open" || reason === "reload") {
-        this.loaded = await loadSchema(executableName(), this.root);
+      const format = documentFormat(text);
+      if (this.loaded === undefined || this.loaded.schema.format !== format || reason === "open" || reason === "reload") {
+        this.loaded = await loadSchema(executableName(), this.root, format);
       }
+      this.format = format;
       const { schema, version } = this.loaded;
       let contents: ConfigContents = { values: {}, complex: {}, other: [] };
       let error: string | undefined;
       try {
-        contents = readConfig(text, schema.options);
+        contents = format === 2 ? readFormatTwoConfig(text, schema.options) : readConfig(text, schema.options);
       } catch (problem) {
         error = message(problem);
       }
       this.lastText = text;
       this.configured = new Set([...Object.keys(contents.values), ...Object.keys(contents.complex)]);
       const draft =
-        reason === "open" && error === undefined
+        reason === "open" && error === undefined && format === 1
           ? restoreDraft(this.drafts()[this.target.key], text, schema.options, contents.values, new Set(Object.keys(contents.complex)))
           : undefined;
       const state: EditorState = {
         project: this.target.name,
         file: this.fileName,
         fileExists: this.fileExists,
+        format,
+        readOnly: format === 2 ? formatTwoReadOnly(this.fileName) : undefined,
         version,
         options: schema.options.slice(),
         saved: contents.values,
@@ -261,6 +280,10 @@ export class ConfigEditorPanel {
 
   private async postRecommendations(): Promise<void> {
     if (this.loaded === undefined) {
+      return;
+    }
+    if (this.format === 2) {
+      this.post({ type: "recommendations", recommendations: [], scanning: false });
       return;
     }
     const keys = new Set(this.loaded.schema.options.map((option) => option.key));
@@ -292,6 +315,10 @@ export class ConfigEditorPanel {
 
   private async save(changes: Record<string, WireValue>): Promise<void> {
     if (this.loaded === undefined) {
+      return;
+    }
+    if (this.format === 2) {
+      this.post({ type: "saveFailed", message: formatTwoReadOnly(this.fileName) });
       return;
     }
     try {
