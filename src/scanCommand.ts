@@ -4,7 +4,7 @@ import { toFindings } from "./findings";
 import { exitDescription, interpretRun } from "./outcome";
 import { ResultsStore } from "./resultsStore";
 import { CancelledError, runProcess } from "./runProcess";
-import { buildScanArguments, scansOneVariantOnSave } from "./scanArguments";
+import { buildScanArguments, configuredEveryVariant, scansOneVariantOnSave } from "./scanArguments";
 import { resolveExecutable } from "./executable";
 import { Project } from "./project";
 import { scanSummary, sequenceSummary } from "./summary";
@@ -13,7 +13,7 @@ import { projectArguments, readProjectFolder } from "./xcodeProject";
 import { ScanState } from "./scanState";
 import { probeVersion } from "./versionProbe";
 import { folderAliases } from "./realFolders";
-import { buildsOneVariantWhenAsked, printsAbsolutePathsWhenAsked, printsResultsWhenAsked } from "./version";
+import { printsAbsolutePathsWhenAsked, printsResultsWhenAsked } from "./version";
 import { relativeResultsBase } from "./location";
 import { checkRelativeLocations } from "./relativeResults";
 import { toEditorColumns } from "./editorColumns";
@@ -160,7 +160,12 @@ export class Scanner {
     const version = await probeVersion(executable, cwd);
     const skipBuild = overrides.skipBuild === true || config.get<boolean>("skipBuild", false);
     const onSave = overrides.onSave === true;
-    const oneVariant = scansOneVariantOnSave(onSave, version.state === "found" && buildsOneVariantWhenAsked(version.version), [...extra, ...(overrides.arguments ?? [])]);
+    const oneVariant = scansOneVariantOnSave(
+      version.state === "found" ? version.version : undefined,
+      onSave ? await this.configEveryVariant(cwd, extra) : undefined,
+      [...extra, ...(overrides.arguments ?? [])],
+      onSave,
+    );
     if (oneVariant && !this.oneVariantNoticeShown) {
       this.oneVariantNoticeShown = true;
       void vscode.window.showInformationMessage(oneVariantNotice);
@@ -209,6 +214,15 @@ export class Scanner {
     } catch (error) {
       this.output.appendLine(`Could not read the configuration file: ${error instanceof Error ? error.message : String(error)}`);
       return ["configuration"];
+    }
+  }
+
+  private async configEveryVariant(cwd: string, extra: readonly string[]): Promise<boolean | undefined> {
+    try {
+      return configuredEveryVariant(await readScanConfig(cwd, extra));
+    } catch (error) {
+      this.output.appendLine(`Could not read every_variant in the configuration file: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
     }
   }
 

@@ -10,6 +10,10 @@ export function buildsOneVariantWhenAsked(version: string): boolean {
   return isAtLeast(version, [3, 28, 0]);
 }
 
+export function buildsEveryVariantByDefault(version: string): boolean {
+  return isAtLeast(version, [4, 0, 0]);
+}
+
 export function printsAbsolutePathsWhenAsked(version: string): boolean {
   return isAtLeast(version, [3, 13, 3]);
 }

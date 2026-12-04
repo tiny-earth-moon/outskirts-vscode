@@ -1,3 +1,6 @@
+import { isMap, isScalar, parseDocument } from "yaml";
+import { buildsEveryVariantByDefault, buildsOneVariantWhenAsked } from "./version";
+
 export interface ScanOptions {
   skipBuild?: boolean;
   oneVariant?: boolean;
@@ -21,6 +24,24 @@ export function buildScanArguments(extra: readonly string[], options: ScanOption
   ];
 }
 
-export function scansOneVariantOnSave(onSave: boolean, knowsOneVariant: boolean, extra: readonly string[]): boolean {
-  return onSave && knowsOneVariant && !extra.some((argument) => argument === "--every-variant" || argument === "--no-every-variant");
+export function configuredEveryVariant(configText: string | undefined): boolean | undefined {
+  if (configText === undefined) {
+    return undefined;
+  }
+  const document = parseDocument(configText);
+  if (document.errors.length > 0 || !isMap(document.contents)) {
+    return undefined;
+  }
+  const value: unknown = document.contents.get("every_variant", true);
+  return isScalar(value) && typeof value.value === "boolean" ? value.value : undefined;
+}
+
+export function scansOneVariantOnSave(version: string | undefined, configEveryVariant: boolean | undefined, extra: readonly string[], onSave: boolean): boolean {
+  if (!onSave || version === undefined || !buildsOneVariantWhenAsked(version)) {
+    return false;
+  }
+  if (extra.some((argument) => argument === "--every-variant" || argument === "--no-every-variant")) {
+    return false;
+  }
+  return configEveryVariant ?? buildsEveryVariantByDefault(version);
 }

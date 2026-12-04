@@ -476,7 +476,7 @@
           ],
           "default": "off",
           "scope": "resource",
-          "description": "Rescan automatically when Swift files are saved. With outskirts 3.28.0 or later, that scan builds a single variant; a scan started by hand covers every variant and can take longer. With `outskirts.skipBuild`, results follow the last build, not the saved file."
+          "description": "Rescan automatically when Swift files are saved. When every variant is built (`every_variant`, the default from outskirts 4.0), that scan builds a single variant with outskirts 3.28.0 or later; a scan started by hand covers every variant and can take longer. With `outskirts.skipBuild`, results follow the last build, not the saved file."
         },
         "outskirts.scanOnSaveDelay": {
           "type": "number",
