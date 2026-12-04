@@ -14,7 +14,7 @@ export interface EditorState {
   file: string;
   fileExists: boolean;
   format: ConfigFormat;
-  readOnly?: string;
+  canMigrate: boolean;
   version: string | undefined;
   options: ConfigOption[];
   saved: Record<string, OptionValue>;
@@ -24,7 +24,7 @@ export interface EditorState {
   draft?: RestoredDraft;
 }
 
-export type StateReason = "open" | "saved" | "external" | "reload";
+export type StateReason = "open" | "saved" | "external" | "reload" | "migrated";
 
 export type HostMessage =
   | { type: "state"; state: EditorState; reason: StateReason }
@@ -32,7 +32,8 @@ export type HostMessage =
   | { type: "recommendations"; recommendations: Recommendation[]; scanning: boolean }
   | { type: "checking" }
   | { type: "check"; result: CheckResult }
-  | { type: "saveFailed"; message: string };
+  | { type: "saveFailed"; message: string }
+  | { type: "migrateFailed"; message: string };
 
 export type WireValue = OptionValue | null;
 
@@ -42,4 +43,5 @@ export type ViewMessage =
   | { type: "openYaml" }
   | { type: "dismiss"; id: string }
   | { type: "reload" }
+  | { type: "migrate" }
   | { type: "draft"; changes: Record<string, WireValue> | null };

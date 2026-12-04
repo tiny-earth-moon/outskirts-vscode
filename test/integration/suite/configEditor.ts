@@ -66,9 +66,9 @@ export function describeConfigEditor(): void {
       assert.deepEqual(last(panel, "state")?.state.saved, { quiet: true, format: "json" });
     });
 
-    it("shows a file of the format 2 by section, read only, and refuses to save it", async () => {
+    it("edits a file of the format 2 by section, keeping its comments", async () => {
       await activateWithFake();
-      const text = "version: 2\nproject:\n  schemes: [Demo]\nreport:\n  strict: true\n";
+      const text = "# Shared settings\nversion: 2\nproject:\n  schemes: [Demo] # built\nreport:\n  strict: true\n";
       writeFileSync(file, text);
       const panel = await vscode.commands.executeCommand<ConfigEditorPanel | undefined>("outskirts.editConfiguration", vscode.Uri.file(folder));
       assert.ok(panel);
@@ -76,22 +76,55 @@ export function describeConfigEditor(): void {
       const opened = last(panel, "state");
       assert.ok(opened);
       assert.equal(opened.state.format, 2);
-      assert.match(opened.state.readOnly ?? "", /Edit \.outskirts\.yml directly/);
+      assert.equal(opened.state.canMigrate, false);
       assert.deepEqual(opened.state.saved, { "project.schemes": ["Demo"], "report.strict": true });
       assert.ok(opened.state.options.some((option) => option.key === "variants.every" && option.section === "variants"));
-      assert.deepEqual(last(panel, "recommendations")?.recommendations, []);
+      assert.equal(last(panel, "recommendations")?.scanning, false);
 
-      await panel.receive({ type: "save", changes: { "report.strict": false } });
-      assert.equal(readFileSync(file, "utf8"), text);
-      assert.match(last(panel, "saveFailed")?.message ?? "", /cannot change them yet/);
+      await panel.receive({ type: "save", changes: { "report.strict": null, "baseline.path": "ci/baseline.json" } });
+      assert.equal(last(panel, "saveFailed"), undefined);
+      assert.equal(readFileSync(file, "utf8"), "# Shared settings\nversion: 2\nproject:\n  schemes: [Demo] # built\n\nbaseline:\n  path: ci/baseline.json\n");
+      const saved = last(panel, "state");
+      assert.equal(saved?.reason, "saved");
+      assert.deepEqual(saved.state.saved, { "project.schemes": ["Demo"], "baseline.path": "ci/baseline.json" });
 
       writeFileSync(file, "strict: true\n");
       await waitFor(() => last(panel, "state")?.state.format === 1);
       await panel.current;
       const formatOne = last(panel, "state");
       assert.equal(formatOne?.state.options.length, 78);
-      assert.equal(formatOne.state.readOnly, undefined);
+      assert.equal(formatOne.state.canMigrate, false);
       assert.deepEqual(formatOne.state.saved, { strict: true });
+    });
+
+    it("migrates a file of the format 1 when outskirts can, and shows why it could not", async () => {
+      process.env.OUTSKIRTS_FAKE_MIGRATE = "1";
+      try {
+        await activateWithFake();
+        writeFileSync(file, "strict: true\n");
+        const panel = await vscode.commands.executeCommand<ConfigEditorPanel | undefined>("outskirts.editConfiguration", vscode.Uri.file(folder));
+        assert.ok(panel);
+        await panel.current;
+        assert.equal(last(panel, "state")?.state.canMigrate, true);
+
+        await panel.receive({ type: "migrate" });
+        const migrated = last(panel, "state");
+        assert.equal(migrated?.reason, "migrated");
+        assert.equal(migrated.state.format, 2);
+        assert.equal(migrated.state.canMigrate, false);
+        assert.deepEqual(migrated.state.saved, { "report.strict": true });
+        assert.match(readFileSync(file, "utf8"), /^# yaml-language-server: \$schema=https:\/\/outskirts\.dev\/schemas\/config-v2\.json\nversion: 2\n/);
+
+        process.env.OUTSKIRTS_FAKE_MIGRATE = "fail";
+        writeFileSync(file, "quiet: true\n");
+        await waitFor(() => last(panel, "state")?.state.format === 1);
+        await panel.current;
+        await panel.receive({ type: "migrate" });
+        assert.match(last(panel, "migrateFailed")?.message ?? "", /did not migrate \.outskirts\.yml: error: .*cannot be migrated/);
+        assert.equal(readFileSync(file, "utf8"), "quiet: true\n");
+      } finally {
+        delete process.env.OUTSKIRTS_FAKE_MIGRATE;
+      }
     });
 
     it("reopens the same editor for the same folder, remembers dismissals and creates nothing until saved", async () => {

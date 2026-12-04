@@ -1,9 +1,9 @@
 import * as assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
-import { documentFormat, formatTwoReadOnly, readConfig, readFormatTwoConfig, updateConfig } from "../../src/configDocument";
+import { documentFormat, readConfig, readFormatTwoConfig, schemaComment, updateConfig, updateFormatTwoConfig } from "../../src/configDocument";
 import { visibleSections } from "../../src/configForm";
-import { fetchSchema, Output, RunCommand } from "../../src/configRunner";
+import { fetchSchema, knowsConfigMigrate, newFileFormat, Output, RunCommand, runConfigMigrate } from "../../src/configRunner";
 import { formatTwoSections, parseFormatTwoSchema, parseSchema, parseSchemaOf } from "../../src/configSchema";
 
 const fixtures = path.join(__dirname, "../../../test/fixtures");
@@ -114,12 +114,60 @@ describe("readFormatTwoConfig", () => {
 });
 
 describe("editing a file of the format 2", () => {
-  it("is refused, leaving the format 1 unchanged", () => {
+  const options = schema.options;
+
+  it("sets and removes a key inside its section, keeping comments and the other keys", () => {
+    const text = [
+      "# Header",
+      "version: 2",
+      "",
+      "# The project",
+      "project:",
+      "  path: App.xcodeproj # inline",
+      "  # The schemes",
+      "  schemes: [App]",
+      "",
+      "report:",
+      "  strict: false",
+      "",
+    ].join("\n");
+    assert.equal(
+      updateConfig(text, options, { "report.strict": true, "project.schemes": ["App", "Kit"] }),
+      text.replace("strict: false", "strict: true").replace("schemes: [App]", "schemes:\n    - App\n    - Kit"),
+    );
+    const removed = updateFormatTwoConfig(text, options, { "project.path": undefined });
+    assert.equal(removed, text.replace("  path: App.xcodeproj # inline\n", ""));
+    assert.equal(updateFormatTwoConfig(text, options, { "project.path": "App.xcodeproj" }), text);
+    assert.equal(updateFormatTwoConfig(text, options, { "report.strict": false }), text.replace("\nreport:\n  strict: false\n", ""));
+  });
+
+  it("creates a missing section and removes a section left empty", () => {
+    const text = "version: 2\n\n# Reporting\nreport:\n  strict: true\nproject:\n  path: App.xcodeproj\n";
+    assert.equal(
+      updateFormatTwoConfig(text, options, { "baseline.path": "ci/baseline.json", "rules.unused-import": false }),
+      `${text}\nrules:\n  unused-import: false\n\nbaseline:\n  path: ci/baseline.json\n`,
+    );
+    assert.equal(updateFormatTwoConfig(text, options, { "report.strict": false }), "version: 2\n\n# Reporting\nproject:\n  path: App.xcodeproj\n");
+  });
+
+  it("starts a new file with the schema comment and version: 2", () => {
+    assert.equal(
+      updateFormatTwoConfig("", options, { "report.strict": true }, schemaComment(schema.id)),
+      "# yaml-language-server: $schema=https://outskirts.dev/schemas/config-v2.json\n\nversion: 2\n\nreport:\n  strict: true\n",
+    );
+    assert.equal(updateFormatTwoConfig("", options, {}, undefined), "version: 2\n");
+  });
+
+  it("refuses a section that is not a mapping, a key outside a section and a file of the format 1", () => {
+    assert.throws(() => updateFormatTwoConfig("version: 2\nproject: App\n", options, { "project.path": "B" }), /project is not a section/);
+    assert.throws(() => updateConfig("version: 2\n", parseSchema(formatOne).options, { strict: true }), /strict is not a setting of the format 2/);
+    assert.throws(() => updateFormatTwoConfig("strict: true\n", options, { "report.strict": true }), /not of the format 2/);
+  });
+
+  it("leaves the format 1 writer as it was", () => {
     const formatOneOptions = parseSchema(formatOne).options;
-    assert.throws(() => updateConfig("version: 2\nreport:\n  strict: false\n", formatOneOptions, { strict: true }), /format 2.*Edit the file directly/);
     assert.equal(updateConfig("quiet: true\n", formatOneOptions, { strict: true }), "quiet: true\nstrict: true\n");
     assert.deepEqual(readConfig("version: 2\n", formatOneOptions).other, [{ key: "version", text: "version: 2" }]);
-    assert.match(formatTwoReadOnly(".outskirts.yml"), /cannot change them yet\. Edit \.outskirts\.yml directly\./);
   });
 });
 
@@ -161,5 +209,40 @@ describe("fetchSchema", () => {
 
   it("keeps the error of an outskirts without config schema", async () => {
     await assert.rejects(fetchSchema(recording({}).run, 1, undefined), /^Error: outskirts did not print its configuration schema/);
+  });
+});
+
+describe("config migrate", () => {
+  const output = (exitCode: number, stdout = "", stderr = ""): Output => ({ exitCode, stdout, stderr, error: null });
+  const answering = (answer: Output): { calls: string[]; run: RunCommand } => {
+    const calls: string[] = [];
+    return {
+      calls,
+      run: (args) => {
+        calls.push(args.join(" "));
+        return Promise.resolve(answer);
+      },
+    };
+  };
+
+  it("is offered, and new files start in the format 2, only when outskirts knows config migrate --apply", async () => {
+    const known = answering(output(0, "USAGE: outskirts config migrate [--apply]\n"));
+    assert.equal(await knowsConfigMigrate(known.run), true);
+    assert.deepEqual(known.calls, ["config migrate --help"]);
+    assert.equal(await knowsConfigMigrate(answering(output(64, "", "Error: Unexpected argument 'migrate'")).run), false);
+    assert.equal(await knowsConfigMigrate(answering(output(0, "USAGE: outskirts config <subcommand>\n")).run), false);
+    assert.equal(await newFileFormat(Promise.resolve(true)), 2);
+    assert.equal(await newFileFormat(Promise.resolve(false)), 1);
+  });
+
+  it("rewrites the file in place and reports the error output of a failure", async () => {
+    const done = answering(output(0, "", ".outskirts.yml: migrated to version 2\n"));
+    assert.deepEqual(await runConfigMigrate(done.run, "/p", ".outskirts.yml"), { state: "migrated" });
+    assert.deepEqual(done.calls, ["config migrate --apply --project-root /p --config .outskirts.yml"]);
+    assert.deepEqual(await runConfigMigrate(answering(output(1, "", "error: a key cannot be migrated\n")).run, "/p", ".outskirts.yml"), {
+      state: "failed",
+      message: "outskirts config migrate did not migrate .outskirts.yml: error: a key cannot be migrated",
+    });
+    assert.match((await runConfigMigrate(answering(output(64)).run, "/p", ".outskirts.yml")).state, /failed/);
   });
 });

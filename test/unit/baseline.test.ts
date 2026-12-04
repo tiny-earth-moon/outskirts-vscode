@@ -1,7 +1,7 @@
 import * as assert from "node:assert/strict";
 import { parsePrintedConfig } from "../../src/configValues";
 import * as path from "node:path";
-import { acceptArguments, baselinePath, configValue, configuredBaseline, newSinceBaselineText, usesBaseline, withBaseline } from "../../src/baseline";
+import { acceptArguments, baselinePath, configValue, configuredBaseline, newSinceBaselineText, usesBaseline, withBaseline, withBaselineKey } from "../../src/baseline";
 
 describe("baseline", () => {
   it("reads the baseline key of the configuration file", () => {
@@ -45,5 +45,22 @@ describe("baseline", () => {
     assert.equal(withBaseline("3 results", false), "3 results");
     assert.equal(newSinceBaselineText(2, true), "2 new since baseline");
     assert.equal(newSinceBaselineText(2, false), undefined);
+  });
+
+  it("writes the baseline key in the format of the file", () => {
+    assert.equal(withBaselineKey("# c\nquiet: true\n", 2, "b.json"), "# c\nquiet: true\nbaseline: b.json\n");
+    assert.equal(withBaselineKey("quiet: true\nbaseline: b.json\n", 2, undefined), "quiet: true\n");
+    const formatTwo = "version: 2\n# Report\nreport:\n  quiet: true\n";
+    assert.equal(withBaselineKey(formatTwo, 1, "b.json"), `${formatTwo}\nbaseline:\n  path: b.json\n`);
+    assert.equal(withBaselineKey(`${formatTwo}baseline:\n  path: b.json\n  strict: true\n`, 1, undefined), `${formatTwo}baseline:\n  strict: true\n`);
+    assert.equal(withBaselineKey(`${formatTwo}baseline:\n  path: b.json\n`, 1, undefined), formatTwo);
+  });
+
+  it("starts a missing file in the format outskirts can read", () => {
+    assert.equal(withBaselineKey(undefined, 1, "b.json"), "baseline: b.json\n");
+    assert.equal(
+      withBaselineKey(undefined, 2, "b.json"),
+      "# yaml-language-server: $schema=https://outskirts.dev/schemas/config-v2.json\n\nversion: 2\n\nbaseline:\n  path: b.json\n",
+    );
   });
 });

@@ -6,6 +6,8 @@ const format = { lineWidth: 0, flowCollectionPadding: false } as const;
 
 export const configFileNames = [".outskirts.yml", ".outskirts.yaml", ".periphery.yml", ".periphery.yaml"] as const;
 
+export const formatTwoSchemaId = "https://outskirts.dev/schemas/config-v2.json";
+
 export interface OtherKey {
   key: string;
   text: string;
@@ -68,10 +70,6 @@ export function documentFormat(text: string): ConfigFormat {
   }
   const data: unknown = document.toJS();
   return typeof data === "object" && data !== null ? configFormat(data as Record<string, unknown>) : 1;
-}
-
-export function formatTwoReadOnly(fileName: string): string {
-  return `${fileName} uses the format 2 (version: 2): this editor shows its settings but cannot change them yet. Edit ${fileName} directly.`;
 }
 
 export function readFormatTwoConfig(text: string, options: readonly ConfigOption[]): ConfigContents {
@@ -153,7 +151,7 @@ export function updateConfig(
 ): string {
   const document = parse(text);
   if (isMap(document.contents) && document.contents.get("version") === 2) {
-    throw new Error("This editor cannot change a configuration file of the format 2 (version: 2) yet. Edit the file directly.");
+    return updateFormatTwoConfig(text, options, values, header);
   }
   if (!isMap(document.contents)) {
     document.contents = document.createNode({});
@@ -188,6 +186,89 @@ export function updateConfig(
   }
   const output = document.toString(format);
   return map.items.length === 0 ? output.replace(/^\{\}\n?$/m, "").replace(/\n+$/, "\n").replace(/^\n$/, "") : output;
+}
+
+function sectionPath(key: string): [section: string, name: string] {
+  const dot = key.indexOf(".");
+  if (dot <= 0 || dot === key.length - 1) {
+    throw new Error(`${key} is not a setting of the format 2, which lives in a section (section.key).`);
+  }
+  return [key.slice(0, dot), key.slice(dot + 1)];
+}
+
+export function updateFormatTwoConfig(
+  text: string,
+  options: readonly ConfigOption[],
+  values: FormValues,
+  header?: string,
+): string {
+  const document = parse(text);
+  if (!isMap(document.contents)) {
+    document.contents = document.createNode({});
+    if (text.trim() === "" && header !== undefined) {
+      document.commentBefore = header;
+    }
+  }
+  const map = document.contents;
+  if (!isMap(map)) {
+    throw new Error("The configuration file is not a mapping of options.");
+  }
+  let changed = false;
+  if (map.items.length === 0) {
+    map.items.push(document.createPair("version", 2));
+    changed = true;
+  } else if (map.get("version") !== 2) {
+    throw new Error("The configuration file is not of the format 2 (version: 2).");
+  }
+  for (const option of options) {
+    if (!(option.key in values)) {
+      continue;
+    }
+    const [section, name] = sectionPath(option.key);
+    const wanted = values[option.key];
+    const existing: unknown = map.get(section, true);
+    if (existing !== undefined && existing !== null && !isMap(existing)) {
+      throw new Error(`${section} is not a section of settings: change it in the file directly.`);
+    }
+    if (isDefault(option, wanted)) {
+      if (isMap(existing) && removePair(existing, name)) {
+        changed = true;
+        if (existing.items.length === 0) {
+          removeSection(map, section, existing);
+        }
+      }
+      continue;
+    }
+    const current = isMap(existing) && existing.has(name) ? normalizeValue(option, toJson(existing.get(name, true))) : undefined;
+    if (sameValue(current, wanted)) {
+      continue;
+    }
+    const node = Array.isArray(wanted) ? document.createNode(wanted) : wanted;
+    if (isMap(existing)) {
+      existing.set(name, node);
+    } else {
+      const pair = document.createPair(section, { [name]: node });
+      if (isNode(pair.key) && map.items.length > 0) {
+        pair.key.spaceBefore = true;
+      }
+      removePair(map, section);
+      map.items.push(pair);
+    }
+    changed = true;
+  }
+  if (!changed && text.trim() !== "") {
+    return text;
+  }
+  return document.toString(format);
+}
+
+function removeSection(map: YAMLMap, section: string, values: YAMLMap): void {
+  const pair = map.items.find((item) => keyOf(item) === section);
+  const kept = values.comment;
+  if (pair !== undefined && isNode(pair.key) && kept !== undefined && kept !== null) {
+    pair.key.commentBefore = pair.key.commentBefore === undefined || pair.key.commentBefore === null ? kept : `${pair.key.commentBefore}\n${kept}`;
+  }
+  removePair(map, section);
 }
 
 function keyOf(pair: Pair): string {
