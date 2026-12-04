@@ -9,7 +9,7 @@ import { resolveExecutable } from "./executable";
 import { Project } from "./project";
 import { scanSummary, sequenceSummary } from "./summary";
 import { failureToast, ScanError, scanError } from "./scanError";
-import { projectArguments, readProjectFolder } from "./xcodeProject";
+import { ProjectFolder, projectArguments, readProjectFolder } from "./xcodeProject";
 import { ScanState } from "./scanState";
 import { probeVersion } from "./versionProbe";
 import { folderAliases } from "./realFolders";
@@ -18,9 +18,9 @@ import { relativeResultsBase } from "./location";
 import { checkRelativeLocations } from "./relativeResults";
 import { toEditorColumns } from "./editorColumns";
 import { configuredBaseline, usesBaseline } from "./baseline";
-import { readConfigFile } from "./baselineConfig";
+import { EffectiveConfig, readEffectiveConfig } from "./effectiveConfig";
 import { FixTarget } from "./results";
-import { readScanConfig, redirectSources } from "./resultsRedirect";
+import { redirectSources } from "./resultsRedirect";
 
 const oneVariantNotice = "Scan on save builds a single variant (--no-every-variant) to stay fast: its results can miss what other platforms or configurations use, and saved files stay marked stale until a full scan (Scan Project), which builds every variant.";
 
@@ -158,11 +158,14 @@ export class Scanner {
     const cwd = project.uri.fsPath;
     const extra = config.get<string[]>("arguments", []);
     const version = await probeVersion(executable, cwd);
+    const configuration = await readEffectiveConfig(executable, cwd, extra, version.state === "found" ? version.version : undefined, (line) => {
+      this.output.appendLine(line);
+    });
     const skipBuild = overrides.skipBuild === true || config.get<boolean>("skipBuild", false);
     const onSave = overrides.onSave === true;
     const oneVariant = scansOneVariantOnSave(
       version.state === "found" ? version.version : undefined,
-      onSave ? await this.configEveryVariant(cwd, extra) : undefined,
+      onSave ? configEveryVariant(configuration) : undefined,
       [...extra, ...(overrides.arguments ?? [])],
       onSave,
     );
@@ -173,7 +176,7 @@ export class Scanner {
     const args = buildScanArguments([...extra, ...(overrides.arguments ?? [])], {
       skipBuild,
       oneVariant,
-      project: projectArguments(await readProjectFolder(cwd), extra),
+      project: projectArguments(withConfiguration(await readProjectFolder(cwd), configuration), extra),
       printResults: version.state === "found" && printsResultsWhenAsked(version.version),
       absolutePaths: version.state === "found" && printsAbsolutePathsWhenAsked(version.version),
     });
@@ -193,46 +196,35 @@ export class Scanner {
       },
     );
     this.output.appendLine(exitDescription(run));
-    const results = interpretRun(run, await this.redirects(run.stdout, cwd, [...extra, ...(overrides.arguments ?? [])]));
+    const results = interpretRun(run, this.redirects(run.stdout, configuration, [...extra, ...(overrides.arguments ?? [])]));
     const base = relativeResultsBase(cwd, extra);
     await checkRelativeLocations(results, base);
     const aliases = await folderAliases([cwd, project.workspaceFolder.uri.fsPath]);
     const findings = await toEditorColumns(toFindings(results, base, aliases), (message) => {
       this.output.appendLine(message);
     });
-    await this.noteBaseline(project.key, cwd, extra);
+    this.noteBaseline(project.key, configuration, extra);
     this.store.set(project.key, findings, severity, Date.now(), onSave && (skipBuild || oneVariant));
     return findings.length;
   }
 
-  private async redirects(stdout: string, cwd: string, extra: readonly string[]): Promise<FixTarget[]> {
+  private redirects(stdout: string, configuration: EffectiveConfig, extra: readonly string[]): FixTarget[] {
     if (stdout.trim() !== "") {
       return [];
     }
-    try {
-      return redirectSources(extra, await readScanConfig(cwd, extra));
-    } catch (error) {
-      this.output.appendLine(`Could not read the configuration file: ${error instanceof Error ? error.message : String(error)}`);
+    if ("error" in configuration) {
+      this.output.appendLine(`Could not read the configuration file: ${configuration.error.message}`);
       return ["configuration"];
     }
+    return redirectSources(extra, configuration.values);
   }
 
-  private async configEveryVariant(cwd: string, extra: readonly string[]): Promise<boolean | undefined> {
-    try {
-      return configuredEveryVariant(await readScanConfig(cwd, extra));
-    } catch (error) {
-      this.output.appendLine(`Could not read every_variant in the configuration file: ${error instanceof Error ? error.message : String(error)}`);
-      return undefined;
-    }
-  }
-
-  private async noteBaseline(key: string, cwd: string, extra: readonly string[]): Promise<void> {
+  private noteBaseline(key: string, configuration: EffectiveConfig, extra: readonly string[]): void {
     let configured: string | undefined;
-    try {
-      const file = await readConfigFile(cwd);
-      configured = file.text === undefined ? undefined : configuredBaseline(file.text);
-    } catch (error) {
-      this.output.appendLine(`Could not read the baseline of the configuration: ${error instanceof Error ? error.message : String(error)}`);
+    if ("error" in configuration) {
+      this.output.appendLine(`Could not read the baseline of the configuration: ${configuration.error.message}`);
+    } else {
+      configured = configuration.values === undefined ? undefined : configuredBaseline(configuration.values);
     }
     if (usesBaseline(configured, extra)) {
       this.baselines.add(key);
@@ -240,6 +232,14 @@ export class Scanner {
       this.baselines.delete(key);
     }
   }
+}
+
+function configEveryVariant(configuration: EffectiveConfig): boolean | undefined {
+  return "error" in configuration ? undefined : configuredEveryVariant(configuration.values);
+}
+
+function withConfiguration(folder: ProjectFolder, configuration: EffectiveConfig): ProjectFolder {
+  return "values" in configuration && configuration.values?.source === "outskirts" ? { ...folder, configuration: configuration.values } : folder;
 }
 
 async function announce(message: string, count: number): Promise<void> {

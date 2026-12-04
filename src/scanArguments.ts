@@ -1,4 +1,4 @@
-import { isMap, isScalar, parseDocument } from "yaml";
+import { ConfigSource, configValues } from "./configValues";
 import { buildsEveryVariantByDefault, buildsOneVariantWhenAsked } from "./version";
 
 export interface ScanOptions {
@@ -24,16 +24,17 @@ export function buildScanArguments(extra: readonly string[], options: ScanOption
   ];
 }
 
-export function configuredEveryVariant(configText: string | undefined): boolean | undefined {
-  if (configText === undefined) {
+export function configuredEveryVariant(config: ConfigSource | undefined): boolean | undefined {
+  if (config === undefined) {
     return undefined;
   }
-  const document = parseDocument(configText);
-  if (document.errors.length > 0 || !isMap(document.contents)) {
+  let value: unknown;
+  try {
+    value = configValues(config).get("every_variant");
+  } catch {
     return undefined;
   }
-  const value: unknown = document.contents.get("every_variant", true);
-  return isScalar(value) && typeof value.value === "boolean" ? value.value : undefined;
+  return typeof value === "boolean" ? value : undefined;
 }
 
 export function scansOneVariantOnSave(version: string | undefined, configEveryVariant: boolean | undefined, extra: readonly string[], onSave: boolean): boolean {

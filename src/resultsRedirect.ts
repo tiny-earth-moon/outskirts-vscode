@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
-import { isMap, isScalar, parseDocument } from "yaml";
 import { readConfigFile } from "./baselineConfig";
+import { ConfigSource, configValues } from "./configValues";
 import { FixTarget } from "./results";
 
 export function argumentsRedirect(extra: readonly string[]): boolean {
@@ -16,21 +16,13 @@ export function argumentsRedirect(extra: readonly string[]): boolean {
   return skipped || extra.some((argument) => argument === "--write-results" || argument.startsWith("--write-results="));
 }
 
-export function configurationRedirect(configText: string): boolean {
-  const document = parseDocument(configText);
-  const error = document.errors.at(0);
-  if (error !== undefined) {
-    throw new Error(`The configuration file is not valid YAML: ${error.message}`);
-  }
-  if (!isMap(document.contents)) {
-    return false;
-  }
-  const skip: unknown = document.contents.get("skip_stdout_results", true);
-  if (isScalar(skip) && skip.value === true) {
+export function configurationRedirect(config: ConfigSource): boolean {
+  const values = configValues(config);
+  if (values.get("skip_stdout_results") === true) {
     return true;
   }
-  const write: unknown = document.contents.get("write_results", true);
-  return isScalar(write) && (typeof write.value === "string" ? write.value.trim() !== "" : typeof write.value === "number");
+  const write = values.get("write_results");
+  return typeof write === "string" ? write.trim() !== "" : typeof write === "number";
 }
 
 export function configArgument(extra: readonly string[]): string | undefined {
@@ -45,10 +37,10 @@ export function configArgument(extra: readonly string[]): string | undefined {
   return configured;
 }
 
-export function redirectSources(extra: readonly string[], configText: string | undefined): FixTarget[] {
+export function redirectSources(extra: readonly string[], config: ConfigSource | undefined): FixTarget[] {
   return [
     ...(argumentsRedirect(extra) ? (["arguments"] as const) : []),
-    ...(configText !== undefined && configurationRedirect(configText) ? (["configuration"] as const) : []),
+    ...(config !== undefined && configurationRedirect(config) ? (["configuration"] as const) : []),
   ];
 }
 

@@ -1,5 +1,6 @@
 import * as assert from "node:assert/strict";
 import { resolveExecutable } from "../../src/executable";
+import { parsePrintedConfig } from "../../src/configValues";
 import { buildScanArguments, configuredEveryVariant, scansOneVariantOnSave } from "../../src/scanArguments";
 
 describe("buildScanArguments", () => {
@@ -72,6 +73,13 @@ describe("configuredEveryVariant", () => {
     assert.equal(configuredEveryVariant(undefined), undefined);
     assert.equal(configuredEveryVariant("schemes: [App]\n"), undefined);
     assert.equal(configuredEveryVariant("every_variant: [\n"), undefined);
+  });
+
+  it("reads variants.every of a format 2 file and of the printed configuration", () => {
+    assert.equal(configuredEveryVariant("version: 2\nvariants:\n  every: true\n"), true);
+    assert.equal(configuredEveryVariant("version: 2\nvariants:\n  every: false\n"), false);
+    assert.equal(configuredEveryVariant("version: 2\nevery_variant: true\n"), undefined);
+    assert.equal(configuredEveryVariant(parsePrintedConfig('{"variants":{"every":true},"version":2}')), true);
   });
 });
 

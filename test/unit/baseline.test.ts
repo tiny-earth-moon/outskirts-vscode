@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import { parsePrintedConfig } from "../../src/configValues";
 import * as path from "node:path";
 import { acceptArguments, baselinePath, configValue, configuredBaseline, newSinceBaselineText, usesBaseline, withBaseline } from "../../src/baseline";
 
@@ -10,6 +11,9 @@ describe("baseline", () => {
     assert.equal(configuredBaseline("baseline: ''\n"), undefined);
     assert.equal(configuredBaseline("baseline: [a]\n"), undefined);
     assert.throws(() => configuredBaseline("a: [\n"));
+    assert.equal(configuredBaseline("version: 2\nbaseline:\n  path: ci/baseline.json\n"), "ci/baseline.json");
+    assert.equal(configuredBaseline("version: 2\nbaseline: ci/baseline.json\n"), undefined);
+    assert.equal(configuredBaseline(parsePrintedConfig('{"baseline":{"path":"b.json"},"version":2}')), "b.json");
   });
 
   it("resolves the configured path from the project root, else the default file", () => {

@@ -3,6 +3,7 @@ import { currentSearchEnvironment, resolveOnPath } from "./commandPath";
 import { parseCheck } from "./configCheck";
 import { CheckResult } from "./configMessages";
 import { ConfigSchema, parseSchema } from "./configSchema";
+import { ConfigValues, parsePrintedConfig } from "./configValues";
 import { parseVersion } from "./version";
 
 interface Output {
@@ -66,4 +67,38 @@ export async function checkConfig(executable: string, root: string, file: string
     return { state: "unavailable", messages: [output.error.killed === true ? "outskirts config check did not answer in time." : output.error.message] };
   }
   return parseCheck(output.exitCode, `${output.stdout}\n${output.stderr}`, file);
+}
+
+const usageErrorStatus = 64;
+const withoutConfigPrint = new Set<string>();
+
+export type PrintedConfig = { state: "printed"; values: ConfigValues } | { state: "unsupported" } | { state: "failed"; message: string };
+
+export async function printConfig(executable: string, cwd: string, version: string | undefined, configured: string | undefined): Promise<PrintedConfig> {
+  let command: string;
+  try {
+    command = resolveOnPath(executable, currentSearchEnvironment());
+  } catch (error) {
+    return { state: "failed", message: error instanceof Error ? error.message : String(error) };
+  }
+  const key = version === undefined ? undefined : `${command}\u0000${version}`;
+  if (key !== undefined && withoutConfigPrint.has(key)) {
+    return { state: "unsupported" };
+  }
+  const output = await run(command, ["config", "print", "--format", "json", ...(configured === undefined ? [] : ["--config", configured])], cwd, 15000);
+  if (output.exitCode === usageErrorStatus) {
+    if (key !== undefined) {
+      withoutConfigPrint.add(key);
+    }
+    return { state: "unsupported" };
+  }
+  if (output.exitCode !== 0) {
+    const detail = output.stderr.trim().split("\n").at(0) ?? "";
+    return { state: "failed", message: detail !== "" ? detail : output.error?.message ?? `exit status ${String(output.exitCode)}` };
+  }
+  try {
+    return { state: "printed", values: parsePrintedConfig(output.stdout) };
+  } catch (error) {
+    return { state: "failed", message: error instanceof Error ? error.message : String(error) };
+  }
 }

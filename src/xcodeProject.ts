@@ -1,14 +1,15 @@
 import { readdir, readFile } from "node:fs/promises";
 import * as path from "node:path";
+import { ConfigSource, configValues } from "./configValues";
 
 const configurationFiles = [".outskirts.yml", ".outskirts.yaml", ".periphery.yml", ".periphery.yaml"];
 const projectOptions = ["--project", "--generic-project-config", "--config"];
-const projectKeys = /^["']?(project|generic_project_config)["']?\s*:/m;
+const unparsedProjectKeys = /^["']?(project|generic_project_config)["']?\s*:/m;
 
 export interface ProjectFolder {
   name: string;
   entries: readonly string[];
-  configuration: string | undefined;
+  configuration: ConfigSource | undefined;
 }
 
 export class ProjectChoiceError extends Error {}
@@ -42,6 +43,15 @@ function namesProject(extra: readonly string[]): boolean {
   );
 }
 
-function namesProjectIn(configuration: string | undefined): boolean {
-  return configuration !== undefined && projectKeys.test(configuration);
+function namesProjectIn(configuration: ConfigSource | undefined): boolean {
+  if (configuration === undefined) {
+    return false;
+  }
+  let values;
+  try {
+    values = configValues(configuration);
+  } catch {
+    return typeof configuration === "string" && unparsedProjectKeys.test(configuration);
+  }
+  return values.has("project") || values.has("generic_project_config");
 }
