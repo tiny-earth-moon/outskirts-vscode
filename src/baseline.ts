@@ -1,25 +1,17 @@
 import * as path from "node:path";
-import { isMap, isScalar, parseDocument } from "yaml";
 import { ConfigOption } from "./configSchema";
+import { ConfigSource, configValues } from "./configValues";
 
 export const defaultBaselineFile = ".outskirts-baseline.json";
 
 export const baselineOption: ConfigOption = { key: "baseline", section: "", description: "", kind: "string", defaultValue: undefined };
 
-export function configuredBaseline(configText: string): string | undefined {
-  const document = parseDocument(configText);
-  const error = document.errors.at(0);
-  if (error !== undefined) {
-    throw new Error(`The configuration file is not valid YAML: ${error.message}`);
-  }
-  if (!isMap(document.contents)) {
+export function configuredBaseline(config: ConfigSource): string | undefined {
+  const value = configValues(config).get("baseline");
+  if (typeof value !== "string" && typeof value !== "number") {
     return undefined;
   }
-  const value = document.contents.get("baseline", true);
-  if (!isScalar(value) || (typeof value.value !== "string" && typeof value.value !== "number")) {
-    return undefined;
-  }
-  const text = String(value.value).trim();
+  const text = String(value).trim();
   return text === "" ? undefined : text;
 }
 
