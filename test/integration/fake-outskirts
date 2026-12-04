@@ -17,6 +17,9 @@ if (command === "version") {
     process.exit(1);
   }
   process.stdout.write(`${file}: ok\n`);
+} else if (command === "config") {
+  process.stderr.write(`Error: Unexpected argument '${subcommand}'\nUsage: outskirts config <subcommand>\n`);
+  process.exit(64);
 } else if (process.argv.includes("--skip-stdout-results")) {
   process.exit(0);
 } else {
