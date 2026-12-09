@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (2026-12-09)
+
+- **Configuration format 2**: the extension reads configuration files in format 1 (flat keys) and format 2 (`version: 2`, sections); with an outskirts version that has `config print`, the scan uses the configuration in effect, with `extends` and overrides resolved, else it reads the file.
+- **Configuration editor**: a format 2 file opens by section, under dotted keys (`project.path`…), and is edited in place, comments kept; recommendations and drafts use the format 2 keys. A new file is created in format 2 when outskirts knows `config migrate`.
+- **Migrate**: **outskirts: Migrate Configuration to Format 2** and a button in the editor banner run `outskirts config migrate --apply` on a format 1 file, then reload the editor; offered only when outskirts knows the command.
+- **Baseline**: the baseline commands read the configuration in effect and write `baseline.path` in a format 2 file.
+
 ## 0.4.0 (2026-12-04)
 
 - **Scan on save**: when the scan would build every variant (`every_variant: true` in the configuration file, or outskirts 4.0 or later unless the file says `every_variant: false`), the scan on save builds a single variant with `--no-every-variant` (outskirts 3.28.0 or later) and marks its results as partial until a full scan; a scan started by hand still builds every variant, and `--every-variant` or `--no-every-variant` in Extra arguments is kept. A 3.x scan without `every_variant` is unchanged.
