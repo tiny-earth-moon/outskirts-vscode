@@ -56,8 +56,8 @@ export function describeFixWithAgent(): void {
         const launch = await waitForFile(path.join(directory, "launch.json"), 20000);
         assert.equal(launch.count, 1);
         assert.equal(launch.cwd, realpathSync(path.join(root, "test/integration/fixture-workspace")));
-        assert.match(launch.prompt, /^Remove the unused Swift code listed below, found by outskirts in the project fixture-workspace\./);
-        assert.ok(launch.prompt.endsWith("\n\nSources/Demo/main.swift\n3:6  function unusedHelper() — unused"));
+        assert.match(launch.prompt, /^Remove the unused Swift code listed below, found by outskirts in the project `fixture-workspace`\./);
+        assert.ok(launch.prompt.endsWith("\n\n`Sources/Demo/main.swift`\n3:6  function `unusedHelper()` — unused"));
         assert.ok(vscode.window.terminals.some((terminal) => terminal.name === "outskirts: Claude Code"));
       } finally {
         await config.update("agent", undefined, vscode.ConfigurationTarget.Global);
