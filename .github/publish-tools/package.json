@@ -1,0 +1,13 @@
+{
+  "name": "outskirts-publish-tools",
+  "private": true,
+  "description": "The publishing tools of the publish workflow, installed from their lockfile in the jobs that hold the OIDC token.",
+  "license": "MIT",
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.4.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
+  }
+}

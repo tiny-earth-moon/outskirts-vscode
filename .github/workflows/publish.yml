@@ -46,15 +46,23 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # The publishing jobs hold the OIDC token: they install none of the project's dependencies, only the
+      # publishing tools of .github/publish-tools from its lockfile, without install scripts, and run them
+      # on the .vsix of the package job. The checkout comes first, as it empties the workspace.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/publish-tools
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: outskirts-vsix
-      # The publishing jobs hold the OIDC token: they install none of the project's dependencies and only
-      # run the publishing tool, at its exact version in package-lock.json, on the .vsix of the package job.
-      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath outskirts.vsix
+      - run: npm ci --ignore-scripts
+        working-directory: .github/publish-tools
+      - run: .github/publish-tools/node_modules/.bin/vsce publish --oidc --packagePath outskirts.vsix
 
   open-vsx:
     needs: package
@@ -64,12 +72,19 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/publish-tools
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: outskirts-vsix
+      - run: npm ci --ignore-scripts
+        working-directory: .github/publish-tools
       # Open VSX only accepts a trusted publisher for an extension that exists: the first version is
       # published with the OVSX_PAT secret, the following ones without it.
       - name: Publish
@@ -77,8 +92,8 @@ jobs:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -n "$OVSX_PAT" ]; then
-            npx --yes ovsx@1.4.0 publish outskirts.vsix
+            .github/publish-tools/node_modules/.bin/ovsx publish outskirts.vsix
           else
             unset OVSX_PAT
-            npx --yes ovsx@1.4.0 publish outskirts.vsix --trusted-publishing
+            .github/publish-tools/node_modules/.bin/ovsx publish outskirts.vsix --trusted-publishing
           fi
